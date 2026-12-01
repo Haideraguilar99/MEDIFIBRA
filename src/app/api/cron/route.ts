@@ -4,10 +4,11 @@ import { computeClassification, isProtected } from '@/lib/classification'
 export const dynamic = 'force-dynamic'
 
 // ─────────────────────────────────────────────────────────────────────────────
-// MEDIFIBRA — Cron de auto-clasificacion diaria v10.0
+// MEDIFIBRA — Cron de auto-clasificacion diaria v11.0
 // Usa el motor central computeClassification — sin logica duplicada.
 // Fuente de verdad: payments.period (YYYY-MM)
-// Ejecutar: GET /api/cron  con header Authorization: Bearer <CRON_SECRET>
+// Ejecutar:  GET /api/cron        con header Authorization: Bearer <CRON_SECRET>
+// Simular:   GET /api/cron?dry=1  no escribe nada, devuelve el diff completo
 // ─────────────────────────────────────────────────────────────────────────────
 
 export async function GET(req: Request) {
@@ -16,12 +17,15 @@ export async function GET(req: Request) {
     return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
   }
 
+  const dry = new URL(req.url).searchParams.get('dry') === '1'
+
   try {
     const db = getDb()
 
     const result = await db.execute(`
       SELECT
         c.id,
+        c.name,
         c.classification,
         c.dia_pago,
         c.status,
@@ -34,21 +38,24 @@ export async function GET(req: Request) {
     `)
 
     const today = new Date()
-    today.setHours(0, 0, 0, 0)
 
-    const updates: Array<{ id: number; from: string; to: string; reason: string }> = []
-    const skipped: Array<{ id: number; classification: string; reason: string }> = []
+    const updates: Array<{ id: number; name: string; dia: string | null; lp: string | null; from: string; to: string; reason: string }> = []
+    const transitions: Record<string, number> = {}
+    const finalState: Record<string, number> = {}
+    const skipped: Array<{ id: number; classification: string }> = []
     const errors: string[] = []
 
     for (const row of result.rows) {
       const clientId          = Number(row.id)
+      const clientName        = String(row.name ?? '')
       const current           = String(row.classification ?? '')
       const diaPago           = row.dia_pago ? String(row.dia_pago) : null
       const lastPaymentPeriod = row.last_payment_period ? String(row.last_payment_period) : null
       const clientCreatedAt   = row.created_at ? String(row.created_at) : null
 
       if (isProtected(current)) {
-        skipped.push({ id: clientId, classification: current, reason: 'estado protegido' })
+        skipped.push({ id: clientId, classification: current })
+        finalState[current] = (finalState[current] ?? 0) + 1
         continue
       }
 
@@ -61,14 +68,20 @@ export async function GET(req: Request) {
           today,
         })
 
+        finalState[newClass] = (finalState[newClass] ?? 0) + 1
+
         if (newClass === current) continue
 
-        await db.execute({
-          sql:  'UPDATE clients SET classification = ? WHERE id = ?',
-          args: [newClass, clientId],
-        })
+        const key = current + ' -> ' + newClass
+        transitions[key] = (transitions[key] ?? 0) + 1
+        updates.push({ id: clientId, name: clientName, dia: diaPago, lp: lastPaymentPeriod, from: current, to: newClass, reason })
 
-        updates.push({ id: clientId, from: current, to: newClass, reason })
+        if (!dry) {
+          await db.execute({
+            sql:  'UPDATE clients SET classification = ? WHERE id = ?',
+            args: [newClass, clientId],
+          })
+        }
       } catch (clientErr) {
         errors.push(`cliente ${clientId}: ${String(clientErr)}`)
       }
@@ -76,20 +89,23 @@ export async function GET(req: Request) {
 
     const summary = {
       ok:            true,
+      dry_run:       dry,
       executed_at:   new Date().toISOString(),
       total_active:  result.rows.length,
       total_updated: updates.length,
       total_skipped: skipped.length,
+      transitions,
+      final_state:   finalState,
       updates,
       errors,
     }
 
-    console.log(`[cron] ${updates.length} actualizados, ${skipped.length} protegidos, ${errors.length} errores`)
+    console.log(`[cron]${dry ? ' DRY' : ''} ${updates.length} actualizados, ${skipped.length} protegidos, ${errors.length} errores`)
     if (errors.length) console.error(`[cron] ${errors.length} errores — revisar Vercel logs`)
 
     return NextResponse.json(summary)
   } catch (e) {
     console.error('[cron] error fatal:', e)
-    return NextResponse.json({ error: String(e) }, { status: 500 })
+    return NextResponse.json({ error: 'Error interno del cron' }, { status: 500 })
   }
 }
