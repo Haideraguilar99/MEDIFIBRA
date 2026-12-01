@@ -599,7 +599,7 @@ export default function Dashboard() {
                     }}>
                     Todos
                   </button>
-                  {['1','5','15','20','25','30'].map(dia => {
+                  {['1','5','12','15','20','25','30'].map(dia => {
                     const n = clients.filter(c => c.dia_pago === dia).length
                     if (n === 0) return null
                     const active = filterDia === dia

@@ -1,5 +1,5 @@
 // ============================================================
-// MEDIFIBRA — Motor de Clasificacion de Cartera v11.0
+// MEDIFIBRA — Motor de Clasificacion de Cartera v11.1
 // Fuente de verdad unica para frontend, backend y cron.
 // CICLO: basado en payments.period (YYYY-MM)
 //
@@ -184,7 +184,7 @@ export interface ClassificationResult {
 }
 
 /** Escala unica de mora. moraDays > 0 = dias transcurridos desde el vencimiento. */
-function fromMora(moraDays: number, payDay: number, ctx: string): ClassificationResult {
+function fromMora(moraDays: number, payDay: number, ctx: string, conGracia: boolean = true): ClassificationResult {
   if (moraDays >= MORA_RECOGER_EQUIPO) {
     return {
       classification: 'RECOGER_EQUIPO',
@@ -198,6 +198,14 @@ function fromMora(moraDays: number, payDay: number, ctx: string): Classification
     }
   }
   if (moraDays >= MORA_GRACIA_DESDE) {
+    // v11.1: los dias de gracia son para quien tiene historial de pagos.
+    // Un cliente sin ningun pago registrado nunca pasa a SUSPENDIDO directo.
+    if (conGracia === false) {
+      return {
+        classification: 'SUSPENDIDO',
+        reason: moraDays + ' dia(s) de mora y sin ningun pago registrado, suspension sin gracia (dia ' + payDay + '). ' + ctx,
+      }
+    }
     return {
       classification: 'SUSPENDIDO_TEMP',
       reason: moraDays + ' dia(s) de mora — gracia, quedan ' + (MORA_SUSPENDIDO - moraDays) + ' dia(s). ' + ctx,
@@ -247,6 +255,7 @@ export function computeClassification(input: ClassificationInput): Classificatio
       diffDays(today, cycleDue),
       payDay,
       'sin pago registrado — ciclo ' + cycleKey + ' vencio ' + fmt(cycleDue),
+      false,
     )
   }
 

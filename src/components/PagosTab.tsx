@@ -1,6 +1,7 @@
 'use client'
 import { useEffect, useState, useCallback } from 'react'
 import { Search, CheckCircle, DollarSign, ChevronLeft, ChevronRight } from 'lucide-react'
+import { getCycleKey } from '@/lib/classification'
 
 type Cliente = {
   id: number; name: string; cellphone: string; plan: string
@@ -17,13 +18,17 @@ function normalizar(s: string): string {
   return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 }
 function puedeRegistrar(diaPago: string): boolean {
-  if (!diaPago) return true
-  const dia = parseInt(diaPago, 10)
-  if (isNaN(dia)) return true
-  return new Date().getDate() >= dia - 3
+  // v11.1 FIX CRITICO: antes exigia dia_del_mes >= dia_pago - 3. Eso impedia
+  // registrar el pago de un cliente en mora: uno del dia 30 no se podia cobrar
+  // entre el 1 y el 26, y uno del 15 no se podia cobrar entre el 1 y el 11.
+  // Los clientes AL_DIA ya quedan filtrados antes por la variable "ya", asi que
+  // este gate solo bloqueaba a quien justamente debe plata.
+  void diaPago
+  return true
 }
 function getPeriodKey(date: Date): string {
-  return date.toISOString().slice(0, 7)
+  // v11.1: fecha local, no UTC. toISOString() adelantaba el mes despues de las 7pm.
+  return String(date.getFullYear()) + '-' + String(date.getMonth() + 1).padStart(2, '0')
 }
 function formatPeriodLabel(period: string): string {
   const [y, m] = period.split('-').map(Number)
@@ -87,26 +92,56 @@ export default function PagosTab({ BG, CARD, CARD2, BORDER, TEXT, MUTED }: {
   const cobradoMes = pagosMes.reduce((s, p) => s + (p.amount || 0), 0)
   const isCurrentMonth = selectedPeriod === currentPeriod
 
-  const registrarPago = async (c: Cliente) => {
+  const registrarPago = async (c: Cliente, force: boolean = false) => {
     const f = forms[c.id]
-    if (!f?.amount) { alert('Ingresa un monto valido'); return }
+    if (f == null || f.amount == null || f.amount <= 0) { alert('Ingresa un monto valido'); return }
+
+    // v11.1: el periodo del pago lo decide el motor, no la pantalla.
+    // getCycleKey devuelve el ciclo que el cliente debe HOY. Un cliente del dia 30
+    // que paga el 1 de diciembre esta pagando noviembre, no diciembre.
+    // Si el usuario navego a un mes anterior, ese mes manda como override explicito.
+    const diaNum = parseInt(String(c.dia_pago ?? ''), 10)
+    const periodo = (isCurrentMonth && Number.isNaN(diaNum) === false)
+      ? getCycleKey(diaNum, new Date())
+      : selectedPeriod
+
     setSaving(c.id)
     try {
       const res = await fetch('/api/payments', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ client_id: c.id, amount: f.amount,
-          period: selectedPeriod, method: f.method,
+          period: periodo, method: f.method, force,
           status: 'paid', notes: f.notes || 'Registrado desde modulo Pagos' })
       })
-      if (!res.ok) { const e = await res.json(); alert('Error: '+(e.error||res.status)); return }
       const data = await res.json()
+
+      if (res.status === 409) {
+        const detalle = (data.existing ?? [])
+          .map((x: { amount: number; fecha: string }) => '  ' + x.fecha + '   ' + fmt(x.amount))
+          .join(String.fromCharCode(10))
+        const seguir = confirm(c.name + String.fromCharCode(10) + String.fromCharCode(10) +
+          'Ya hay pago(s) registrado(s) del periodo ' + periodo + ':' + String.fromCharCode(10) +
+          detalle + String.fromCharCode(10) + String.fromCharCode(10) +
+          'Registrar otro pago de ' + fmt(f.amount) + ' ?')
+        setSaving(null)
+        if (seguir) await registrarPago(c, true)
+        return
+      }
+
+      if (res.ok === false) { alert('Error: ' + (data.error || res.status)); return }
+
+      if (data.periodo_coincide === false) {
+        alert('Atencion: el pago quedo en el periodo ' + data.periodo_registrado +
+          ' pero el ciclo vigente de este cliente es ' + data.ciclo_vigente)
+      }
+
       const newClass = data.client?.classification ?? 'AL_DIA'
       setPagados(prev => new Set([...prev, c.id]))
       setAllClients(prev => prev.map(x => x.id===c.id ? {...x, classification: newClass} : x))
       setResults(prev => prev.map(x => x.id===c.id ? {...x, classification: newClass} : x))
       const nuevo: PagoReciente = {
         id: Date.now(), client_name: c.name, cellphone: c.cellphone,
-        amount: f.amount, method: f.method, period: selectedPeriod,
+        amount: f.amount, method: f.method, period: periodo,
         created_at: new Date().toISOString()
       }
       setAllPagos(prev => [nuevo, ...prev])
