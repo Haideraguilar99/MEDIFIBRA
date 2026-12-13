@@ -309,3 +309,32 @@ export function computeAutoClassification(
     clientCreatedAt,
   }).classification
 }
+
+// ── v11.2 (13-dic-2026) — Ciclo que cubre un pago nuevo ─────────────────────
+// Regla de negocio: cada pago cubre el PRIMER ciclo impago del cliente.
+//   - Con historial: ultimo periodo pagado + 1 mes.
+//     Dia 30 que debe noviembre y paga el 2-dic  -> 2026-11
+//     Dia 15 que ya pago noviembre y paga el 10-dic -> 2026-12
+//   - Sin historial: ciclo vigente; si el cliente se creo despues de ese
+//     vencimiento, el siguiente ciclo (su primer cobro).
+// Retorna null si dia_pago es invalido (el llamador decide el fallback).
+export function nextPeriodToPay(
+  diaPago: string | null | undefined,
+  lastPaymentPeriod: string | null | undefined,
+  clientCreatedAt: string | null | undefined,
+  today?: Date | string,
+): string | null {
+  const raw = diaPago == null ? '' : String(diaPago).trim()
+  const payDay = parseInt(raw, 10)
+  if (raw === '' || Number.isNaN(payDay) || payDay < 1 || payDay > 31) return null
+  const lp = normalizePeriod(lastPaymentPeriod)
+  if (lp !== null) return addMonthsToPeriod(lp, 1)
+  const t        = bogotaToday(today)
+  const cycleKey = getCycleKey(payDay, t)
+  const cycleDue = periodDueDate(cycleKey, payDay)
+  const created  = parseDateOnly(clientCreatedAt)
+  if (created !== null && created.getTime() >= cycleDue.getTime()) {
+    return addMonthsToPeriod(cycleKey, 1)
+  }
+  return cycleKey
+}

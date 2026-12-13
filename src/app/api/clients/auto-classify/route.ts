@@ -16,11 +16,11 @@ export async function POST() {
         MAX(CASE WHEN p.status = 'paid' THEN p.period END) as last_payment_period
       FROM clients c
       LEFT JOIN payments p ON p.client_id = c.id
+      WHERE c.status = 'active'
       GROUP BY c.id
     `)
 
-    const today = new Date()
-    today.setHours(0, 0, 0, 0)
+    const today = new Date()  // v11.2: sin setHours, el motor normaliza a Bogota
 
     let updated = 0
     const changes: Array<{ id: number; from: string; to: string; reason: string }> = []

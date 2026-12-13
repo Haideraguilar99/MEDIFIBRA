@@ -1,21 +1,27 @@
 import { db } from '@/lib/db'
-import { computeClassification, getCycleKey, bogotaToday } from '@/lib/classification'
+import { computeClassification, nextPeriodToPay, bogotaToday } from '@/lib/classification'
 import { NextRequest, NextResponse } from 'next/server'
 import { safeError } from '@/lib/errors'
 export const dynamic = 'force-dynamic'
 
 // ─────────────────────────────────────────────────────────────────────────────
-// MEDIFIBRA — Registro de pagos v11.1
-// Cambios v11.1:
-//   - Eliminado broadcast SSE (prohibido por arquitectura desde v8.27)
-//   - Eliminado el parche "paid -> AL_DIA directo": ya no hace falta porque el
-//     motor v11 calcula bien el proximo vencimiento. El parche ocultaba deuda
-//     cuando se registraba un pago de un periodo atrasado.
-//   - Un pago manual es accion humana explicita: levanta al cliente de un
-//     estado protegido (se pasa currentClassification vacio al motor).
-//   - Guarda de duplicados sobre (client_id, period): responde 409 salvo force.
-//   - Valida formato del periodo y devuelve el ciclo vigente del cliente.
+// MEDIFIBRA — Registro de pagos v11.2 (13-dic-2026)
+//   - period 'auto' (o ausente): el SERVIDOR calcula el ciclo que cubre el pago
+//     con nextPeriodToPay (primer ciclo impago = ultimo pago + 1 mes).
+//     Corrige: pagos de clientes dia 15 hechos el 1..14 quedaban en el mes
+//     anterior, el cliente seguia en PROXIMO_PAGAR y el pago no aparecia.
+//   - Guarda de doble registro: otro pago del mismo cliente en los ultimos
+//     10 minutos -> 409 'reciente' (salvo force).
+//   - Guarda de duplicado por (client_id, period) -> 409 'duplicado' (salvo force).
+//   - Pago manual levanta estados protegidos (accion humana explicita).
 // ─────────────────────────────────────────────────────────────────────────────
+
+const VENTANA_DOBLE_REGISTRO_MIN = 10
+
+function periodoActualBogota(): string {
+  const t = bogotaToday()
+  return String(t.getFullYear()) + '-' + String(t.getMonth() + 1).padStart(2, '0')
+}
 
 export async function GET() {
   try {
@@ -46,16 +52,12 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json()
 
-    if (body.client_id == null || body.amount == null || body.period == null) {
-      return NextResponse.json(
-        { error: 'client_id, amount y period son requeridos' },
-        { status: 400 }
-      )
+    if (body.client_id == null || body.amount == null) {
+      return NextResponse.json({ error: 'client_id y amount son requeridos' }, { status: 400 })
     }
-
-    const period = String(body.period).trim()
-    if (/^[0-9]{4}-[0-9]{2}$/.test(period) === false) {
-      return NextResponse.json({ error: 'period debe tener formato YYYY-MM' }, { status: 400 })
+    const amount = Number(body.amount)
+    if (Number.isFinite(amount) === false || amount <= 0) {
+      return NextResponse.json({ error: 'amount debe ser un numero mayor a 0' }, { status: 400 })
     }
 
     const payStatus = body.status === 'pending' ? 'pending' : 'paid'
@@ -71,15 +73,43 @@ export async function POST(req: NextRequest) {
     const diaPago         = clientRow.rows[0].dia_pago ? String(clientRow.rows[0].dia_pago).trim() : null
     const clientCreatedAt = clientRow.rows[0].created_at ? String(clientRow.rows[0].created_at) : null
 
-    // Ciclo que realmente le corresponde al cliente hoy
-    const cicloVigente = (diaPago !== null && /^[0-9]{1,2}$/.test(diaPago))
-      ? getCycleKey(parseInt(diaPago, 10), bogotaToday())
-      : null
+    const lastPaidBefore = await db.execute({
+      sql: `SELECT MAX(period) as lp FROM payments WHERE client_id = ? AND status = 'paid'`,
+      args: [body.client_id],
+    })
+    const lpBefore = lastPaidBefore.rows[0]?.lp ? String(lastPaidBefore.rows[0].lp) : null
 
-    // Guarda de duplicados: mismo cliente, mismo periodo, ya pagado
+    const rawPeriod = body.period == null ? 'auto' : String(body.period).trim()
+    let period: string
+    let periodoAuto = false
+    if (rawPeriod === 'auto' || rawPeriod === '') {
+      period = nextPeriodToPay(diaPago, lpBefore, clientCreatedAt) ?? periodoActualBogota()
+      periodoAuto = true
+    } else {
+      if (/^[0-9]{4}-[0-9]{2}$/.test(rawPeriod) === false) {
+        return NextResponse.json({ error: 'period debe ser YYYY-MM o auto' }, { status: 400 })
+      }
+      period = rawPeriod
+    }
+
     if (payStatus === 'paid' && body.force !== true) {
+      const reciente = await db.execute({
+        sql: `SELECT id, amount, period, substr(datetime(created_at, '-5 hours'), 1, 16) AS fecha
+              FROM payments
+              WHERE client_id = ? AND status = 'paid' AND created_at >= datetime('now', ?)`,
+        args: [body.client_id, '-' + VENTANA_DOBLE_REGISTRO_MIN + ' minutes'],
+      })
+      if (reciente.rows.length > 0) {
+        return NextResponse.json({
+          error: 'reciente',
+          message: 'Este cliente ya tiene un pago registrado hace menos de ' +
+                   VENTANA_DOBLE_REGISTRO_MIN + ' minutos. Posible doble registro.',
+          existing: reciente.rows,
+        }, { status: 409 })
+      }
+
       const dup = await db.execute({
-        sql: `SELECT id, amount, substr(created_at,1,10) AS fecha
+        sql: `SELECT id, amount, period, substr(datetime(created_at, '-5 hours'), 1, 16) AS fecha
               FROM payments WHERE client_id = ? AND period = ? AND status = 'paid'`,
         args: [body.client_id, period],
       })
@@ -87,9 +117,8 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({
           error: 'duplicado',
           message: 'Este cliente ya tiene ' + dup.rows.length +
-                   ' pago(s) registrado(s) del periodo ' + period,
+                   ' pago(s) del ciclo ' + period + '.',
           existing: dup.rows,
-          hint: 'Reenviar con force: true si es un abono parcial o un segundo servicio',
         }, { status: 409 })
       }
     }
@@ -99,7 +128,7 @@ export async function POST(req: NextRequest) {
             VALUES (?, ?, ?, ?, ?, ?)`,
       args: [
         body.client_id,
-        body.amount,
+        amount,
         period,
         body.method ?? 'efectivo',
         payStatus,
@@ -143,8 +172,7 @@ export async function POST(req: NextRequest) {
       client:                updatedClient.rows[0],
       classification_reason: reason,
       periodo_registrado:    period,
-      ciclo_vigente:         cicloVigente,
-      periodo_coincide:      cicloVigente === null ? null : (period === cicloVigente),
+      periodo_auto:          periodoAuto,
     }, { status: 201 })
   } catch (error) {
     return NextResponse.json({ error: safeError(error) }, { status: 500 })

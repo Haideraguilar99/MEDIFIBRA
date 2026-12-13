@@ -1,51 +1,91 @@
 'use client'
 import { useEffect, useState, useCallback } from 'react'
 import { Search, CheckCircle, DollarSign, ChevronLeft, ChevronRight } from 'lucide-react'
-import { getCycleKey } from '@/lib/classification'
+
+// ============================================================
+// MEDIFIBRA — PagosTab v11.2 (13-dic-2026)
+// - El ciclo que cubre cada pago lo calcula el SERVIDOR (period: 'auto'):
+//   primer ciclo impago = ultimo pago + 1 mes.
+// - Lista y total "Recibido" agrupados por FECHA REAL de recibido (hora
+//   Bogota). Cada fila muestra que ciclo cubre el pago.
+// - Tras registrar, el formulario del cliente se cierra (evita dobles registros).
+// - Errores de carga y de registro siempre visibles, nunca silenciosos.
+// - SIN fetch de recarga post-pago: la respuesta del POST es la fuente de verdad.
+// ============================================================
 
 type Cliente = {
   id: number; name: string; cellphone: string; plan: string
-  plan_value: number; classification: string; dia_pago:string; incluye_tv: number
+  plan_value: number; classification: string; dia_pago: string; incluye_tv: number
 }
 type PagoReciente = {
-  id: number; client_name: string; cellphone: string
-  amount: number; method: string; period: string; created_at: string
+  id: number; client_id: number; client_name: string; cellphone: string
+  amount: number; method: string; period: string; status: string; created_at: string
 }
+type Existente = { amount: number; fecha: string; period?: string }
+type RespuestaPago = {
+  error?: string; message?: string; existing?: Existente[]
+  payment?: PagoReciente; client?: { classification?: string }
+}
+type Pagado = { period: string; classification: string }
+
 const METHODS = ['efectivo','bancolombia','bre-b','nequi']
-const CLS_AL_DIA = ['AL_DIA']
-function fmt(v: number) { return '$' + v.toLocaleString('es-CO') }
+const NL = String.fromCharCode(10)
+const BOGOTA_OFFSET_MS = 5 * 3600000
+const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
+const MESES_CORTO = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic']
+const CLS_LABEL: Record<string, string> = {
+  AL_DIA: 'Al dia', PROXIMO_PAGAR: 'Proximo a pagar', SUSPENDIDO_TEMP: 'Suspendido temporal',
+  SUSPENDIDO: 'Suspendido', RECOGER_EQUIPO: 'Recoger equipo', SIN_FECHA: 'Sin fecha',
+  NOVEDAD_PAGO: 'Novedad de pago', NO_PAGA_AUTORIZADO: 'No paga - autorizado',
+  INHABILITADO: 'Inhabilitado', USUARIO_PERDIDO: 'Usuario perdido', RECORDAR_RECIBO: 'Enviar recibo',
+}
+
+function fmt(v: number) { return '$' + Number(v || 0).toLocaleString('es-CO') }
 function normalizar(s: string): string {
-  return s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
 }
-function puedeRegistrar(diaPago: string): boolean {
-  // v11.1 FIX CRITICO: antes exigia dia_del_mes >= dia_pago - 3. Eso impedia
-  // registrar el pago de un cliente en mora: uno del dia 30 no se podia cobrar
-  // entre el 1 y el 26, y uno del 15 no se podia cobrar entre el 1 y el 11.
-  // Los clientes AL_DIA ya quedan filtrados antes por la variable "ya", asi que
-  // este gate solo bloqueaba a quien justamente debe plata.
-  void diaPago
-  return true
-}
-function getPeriodKey(date: Date): string {
-  // v11.1: fecha local, no UTC. toISOString() adelantaba el mes despues de las 7pm.
-  return String(date.getFullYear()) + '-' + String(date.getMonth() + 1).padStart(2, '0')
-}
+function esPeriodo(p: string): boolean { return /^[0-9]{4}-[0-9]{2}$/.test(p || '') }
 function formatPeriodLabel(period: string): string {
+  if (esPeriodo(period) === false) return period || '-'
   const [y, m] = period.split('-').map(Number)
-  const nombres = ['Enero','Febrero','Marzo','Abril','Mayo','Junio',
-    'Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
-  return nombres[m - 1] + ' ' + y
+  return MESES[m - 1] + ' ' + y
+}
+function periodoCorto(period: string): string {
+  if (esPeriodo(period) === false) return period || '-'
+  const [y, m] = period.split('-').map(Number)
+  return MESES_CORTO[m - 1] + ' ' + y
 }
 function addMonths(period: string, delta: number): string {
   const [y, m] = period.split('-').map(Number)
-  const date = new Date(y, m - 1 + delta, 1)
-  return getPeriodKey(date)
+  const total = y * 12 + (m - 1) + delta
+  const ny = Math.floor(total / 12)
+  return String(ny) + '-' + String(total - ny * 12 + 1).padStart(2, '0')
+}
+function parseCreatedAt(s: string): Date | null {
+  if (!s) return null
+  const t = String(s).trim()
+  const iso = /[TZ]/.test(t) ? t : t.replace(' ', 'T') + 'Z'
+  const d = new Date(iso)
+  return Number.isNaN(d.getTime()) ? null : d
+}
+function enBogota(d: Date): Date { return new Date(d.getTime() - BOGOTA_OFFSET_MS) }
+function mesRecibido(s: string): string {
+  const d = parseCreatedAt(s)
+  if (d === null) return ''
+  const b = enBogota(d)
+  return String(b.getUTCFullYear()) + '-' + String(b.getUTCMonth() + 1).padStart(2, '0')
+}
+function fechaCorta(s: string): string {
+  const d = parseCreatedAt(s)
+  if (d === null) return ''
+  const b = enBogota(d)
+  return String(b.getUTCDate()).padStart(2, '0') + '/' + String(b.getUTCMonth() + 1).padStart(2, '0')
 }
 
 export default function PagosTab({ BG, CARD, CARD2, BORDER, TEXT, MUTED }: {
   BG: string; CARD: string; CARD2: string; BORDER: string; TEXT: string; MUTED: string
 }) {
-  const currentPeriod = getPeriodKey(new Date())
+  const currentPeriod = mesRecibido(new Date().toISOString())
   const [selectedPeriod, setSelectedPeriod] = useState(currentPeriod)
   const [search, setSearch] = useState('')
   const [results, setResults] = useState<Cliente[]>([])
@@ -53,14 +93,21 @@ export default function PagosTab({ BG, CARD, CARD2, BORDER, TEXT, MUTED }: {
   const [searching, setSearching] = useState(false)
   const [allPagos, setAllPagos] = useState<PagoReciente[]>([])
   const [loadingInit, setLoadingInit] = useState(true)
+  const [loadError, setLoadError] = useState('')
   const [saving, setSaving] = useState<number | null>(null)
-  const [pagados, setPagados] = useState<Set<number>>(new Set())
+  const [pagados, setPagados] = useState<Record<number, Pagado>>({})
   const [forms, setForms] = useState<Record<number,{amount:number;method:string;notes:string}>>({})
 
   const loadInit = useCallback(async () => {
     setLoadingInit(true)
+    setLoadError('')
     try {
       const [rc, rp] = await Promise.all([fetch('/api/clients?limit=600'), fetch('/api/payments')])
+      if (rc.ok === false || rp.ok === false) {
+        setLoadError('No se pudieron cargar los datos (clientes HTTP ' + rc.status +
+          ', pagos HTTP ' + rp.status + '). Si dice 401, cierra sesion y vuelve a entrar.')
+        return
+      }
       const dc = await rc.json()
       const dp = await rp.json()
       const todos: Cliente[] = dc.clients || []
@@ -69,8 +116,11 @@ export default function PagosTab({ BG, CARD, CARD2, BORDER, TEXT, MUTED }: {
       todos.forEach(c => { f[c.id] = { amount: c.plan_value, method: 'efectivo', notes: '' } })
       setForms(f)
       setAllPagos(dp.payments || [])
-    } catch (e) { console.error('Error:', e) }
-    finally { setLoadingInit(false) }
+    } catch (e) {
+      setLoadError('Error de conexion al cargar pagos: ' + String(e))
+    } finally {
+      setLoadingInit(false)
+    }
   }, [])
 
   useEffect(() => { loadInit() }, [loadInit])
@@ -88,75 +138,65 @@ export default function PagosTab({ BG, CARD, CARD2, BORDER, TEXT, MUTED }: {
     return () => clearTimeout(t)
   }, [search, allClients])
 
-  const pagosMes = allPagos.filter(p => p.period === selectedPeriod)
-  const cobradoMes = pagosMes.reduce((s, p) => s + (p.amount || 0), 0)
+  const pagosMes = allPagos.filter(p => p.status === 'paid' && mesRecibido(p.created_at) === selectedPeriod)
+  const recibidoMes = pagosMes.reduce((s, p) => s + Number(p.amount || 0), 0)
   const isCurrentMonth = selectedPeriod === currentPeriod
 
   const registrarPago = async (c: Cliente, force: boolean = false) => {
     const f = forms[c.id]
-    if (f == null || f.amount == null || f.amount <= 0) { alert('Ingresa un monto valido'); return }
-
-    // v11.1: el periodo del pago lo decide el motor, no la pantalla.
-    // getCycleKey devuelve el ciclo que el cliente debe HOY. Un cliente del dia 30
-    // que paga el 1 de diciembre esta pagando noviembre, no diciembre.
-    // Si el usuario navego a un mes anterior, ese mes manda como override explicito.
-    const diaNum = parseInt(String(c.dia_pago ?? ''), 10)
-    const periodo = (isCurrentMonth && Number.isNaN(diaNum) === false)
-      ? getCycleKey(diaNum, new Date())
-      : selectedPeriod
+    if (f == null || (Number(f.amount) > 0) === false) { alert('Ingresa un monto valido'); return }
 
     setSaving(c.id)
     try {
       const res = await fetch('/api/payments', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client_id: c.id, amount: f.amount,
-          period: periodo, method: f.method, force,
-          status: 'paid', notes: f.notes || 'Registrado desde modulo Pagos' })
+        body: JSON.stringify({ client_id: c.id, amount: Number(f.amount), period: 'auto',
+          method: f.method, force, status: 'paid',
+          notes: f.notes || 'Registrado desde modulo Pagos' })
       })
-      const data = await res.json()
+      let data: RespuestaPago = {}
+      try { data = await res.json() } catch { data = {} }
 
       if (res.status === 409) {
         const detalle = (data.existing ?? [])
-          .map((x: { amount: number; fecha: string }) => '  ' + x.fecha + '   ' + fmt(x.amount))
-          .join(String.fromCharCode(10))
-        const seguir = confirm(c.name + String.fromCharCode(10) + String.fromCharCode(10) +
-          'Ya hay pago(s) registrado(s) del periodo ' + periodo + ':' + String.fromCharCode(10) +
-          detalle + String.fromCharCode(10) + String.fromCharCode(10) +
-          'Registrar otro pago de ' + fmt(f.amount) + ' ?')
+          .map(x => '  ' + x.fecha + '   ' + fmt(x.amount) + (x.period ? '   ciclo ' + x.period : ''))
+          .join(NL)
         setSaving(null)
+        const seguir = confirm(c.name + NL + NL + (data.message ?? 'Posible pago duplicado.') + NL +
+          detalle + NL + NL + 'Registrar de todas formas ' + fmt(Number(f.amount)) + ' ?')
         if (seguir) await registrarPago(c, true)
         return
       }
 
-      if (res.ok === false) { alert('Error: ' + (data.error || res.status)); return }
+      if (res.ok === false) { alert('Error al registrar: ' + (data.error ?? ('HTTP ' + res.status))); return }
 
-      if (data.periodo_coincide === false) {
-        alert('Atencion: el pago quedo en el periodo ' + data.periodo_registrado +
-          ' pero el ciclo vigente de este cliente es ' + data.ciclo_vigente)
+      if (data.payment == null || data.client == null) {
+        alert('El servidor no confirmo el pago. Recarga la pestana y verifica antes de volver a registrar.')
+        return
       }
 
-      const newClass = data.client?.classification ?? 'AL_DIA'
-      setPagados(prev => new Set([...prev, c.id]))
-      setAllClients(prev => prev.map(x => x.id===c.id ? {...x, classification: newClass} : x))
-      setResults(prev => prev.map(x => x.id===c.id ? {...x, classification: newClass} : x))
-      const nuevo: PagoReciente = {
-        id: Date.now(), client_name: c.name, cellphone: c.cellphone,
-        amount: f.amount, method: f.method, period: periodo,
-        created_at: new Date().toISOString()
-      }
-      setAllPagos(prev => [nuevo, ...prev])
-    } catch (e) { alert('Error: '+String(e)) }
-    finally { setSaving(null) }
+      const nuevoPago = data.payment
+      const newClass = String(data.client.classification ?? '')
+      setPagados(prev => ({ ...prev, [c.id]: { period: String(nuevoPago.period ?? ''), classification: newClass } }))
+      setAllClients(prev => prev.map(x => x.id === c.id ? { ...x, classification: newClass } : x))
+      setResults(prev => prev.map(x => x.id === c.id ? { ...x, classification: newClass } : x))
+      setAllPagos(prev => [nuevoPago, ...prev])
+    } catch (e) {
+      alert('Error de conexion: ' + String(e) + NL + 'Verifica en la lista si el pago quedo antes de reintentar.')
+    } finally {
+      setSaving(null)
+    }
   }
 
   const upd = (id: number, field: string, value: string|number) =>
     setForms(prev => ({ ...prev, [id]: { ...prev[id], [field]: value } }))
 
   const renderC = (c: Cliente, i: number) => {
-    const ya = pagados.has(c.id) || CLS_AL_DIA.includes(c.classification)
+    const pagado = pagados[c.id]
+    const alDia = c.classification === 'AL_DIA'
+    const ocultarForm = pagado !== undefined || alDia
     const isSaving = saving === c.id
     const f = forms[c.id] || { amount: c.plan_value, method: 'efectivo', notes: '' }
-    const ok = puedeRegistrar(c.dia_pago)
     return (
       <div key={c.id} style={{ backgroundColor: i%2===0?CARD:BG,
         borderTop: i>0?`1px solid ${BORDER}`:undefined, opacity: isSaving?0.6:1 }}
@@ -165,21 +205,27 @@ export default function PagosTab({ BG, CARD, CARD2, BORDER, TEXT, MUTED }: {
           <div className='flex-1 min-w-0'>
             <div className='flex items-center gap-2 flex-wrap'>
               <span className='font-semibold text-sm' style={{color:TEXT}}>{c.name}</span>
-              {ya && <span className='text-xs px-1.5 py-0.5 rounded-full font-semibold'
+              {pagado && <span className='text-xs px-1.5 py-0.5 rounded-full font-semibold'
+                style={{backgroundColor:'#6ee7b720',color:'#6ee7b7',border:'1px solid #6ee7b740'}}>
+                {'Pagado - cubre ' + periodoCorto(pagado.period)}</span>}
+              {pagado && <span className='text-xs px-1.5 py-0.5 rounded-full'
+                style={{backgroundColor:CARD2,color:MUTED,border:`1px solid ${BORDER}`}}>
+                {'Estado: ' + (CLS_LABEL[pagado.classification] ?? pagado.classification)}</span>}
+              {!pagado && alDia && <span className='text-xs px-1.5 py-0.5 rounded-full font-semibold'
                 style={{backgroundColor:'#6ee7b720',color:'#6ee7b7',border:'1px solid #6ee7b740'}}>Al dia</span>}
-              {!ok&&!ya&&<span className='text-xs px-1.5 py-0.5 rounded-full'
-                style={{backgroundColor:'#4f6ef720',color:'#4f6ef7'}}>
-                Disponible dia {parseInt(c.dia_pago)-3}</span>}
+              {!pagado && !alDia && <span className='text-xs px-1.5 py-0.5 rounded-full'
+                style={{backgroundColor:CARD2,color:MUTED,border:`1px solid ${BORDER}`}}>
+                {CLS_LABEL[c.classification] ?? c.classification}</span>}
             </div>
             <div className='flex flex-wrap gap-x-3 mt-0.5 text-xs' style={{color:MUTED}}>
-              <span>{c.cellphone||'—'}</span>
+              <span>{c.cellphone||'-'}</span>
               <span style={{color:'#4f6ef7'}}>{c.plan}</span>
               <span className='font-bold' style={{color:TEXT}}>{fmt(c.plan_value)}</span>
               {c.incluye_tv>0&&<span>+TV {fmt(c.incluye_tv)}</span>}
               {c.dia_pago&&<span>Dia {c.dia_pago}</span>}
             </div>
           </div>
-          {!ya&&ok&&(
+          {!ocultarForm&&(
             <div className='flex items-center gap-2 flex-wrap'>
               <input type='number' value={f.amount}
                 onChange={e=>upd(c.id,'amount',Number(e.target.value))}
@@ -216,12 +262,20 @@ export default function PagosTab({ BG, CARD, CARD2, BORDER, TEXT, MUTED }: {
     </div>
   )
 
+  if (loadError) return (
+    <div className='rounded-xl p-6 max-w-5xl mx-auto text-center' style={{backgroundColor:CARD,border:'1px solid #991b1b'}}>
+      <p className='text-sm font-semibold mb-3' style={{color:'#fca5a5'}}>{loadError}</p>
+      <button onClick={()=>loadInit()} className='text-xs px-3 py-1.5 rounded-lg font-bold'
+        style={{backgroundColor:CARD2,border:`1px solid ${BORDER}`,color:TEXT}}>Reintentar</button>
+    </div>
+  )
+
   return (
     <div className='space-y-4 max-w-5xl mx-auto'>
       <div className='grid grid-cols-2 gap-3'>
         <div className='rounded-xl p-4' style={{backgroundColor:CARD,border:`1px solid ${BORDER}`}}>
-          <p className='text-xs' style={{color:MUTED}}>Cobrado — {formatPeriodLabel(selectedPeriod)}</p>
-          <p className='text-2xl font-black mt-1' style={{color:'#6ee7b7'}}>{fmt(cobradoMes)}</p>
+          <p className='text-xs' style={{color:MUTED}}>Recibido en {formatPeriodLabel(selectedPeriod)}</p>
+          <p className='text-2xl font-black mt-1' style={{color:'#6ee7b7'}}>{fmt(recibidoMes)}</p>
         </div>
         <div className='rounded-xl p-4' style={{backgroundColor:CARD,border:`1px solid ${BORDER}`}}>
           <p className='text-xs' style={{color:MUTED}}>Clientes totales</p>
@@ -259,7 +313,7 @@ export default function PagosTab({ BG, CARD, CARD2, BORDER, TEXT, MUTED }: {
           <div className='flex items-center gap-2'>
             <DollarSign className='w-4 h-4' style={{color:'#6ee7b7'}}/>
             <span className='text-sm font-bold' style={{color:TEXT}}>
-              Pagos — {formatPeriodLabel(selectedPeriod)}
+              Pagos recibidos - {formatPeriodLabel(selectedPeriod)}
             </span>
             {!isCurrentMonth&&(
               <span className='text-xs px-2 py-0.5 rounded-full'
@@ -292,7 +346,7 @@ export default function PagosTab({ BG, CARD, CARD2, BORDER, TEXT, MUTED }: {
         </div>
         {pagosMes.length===0
           ?<p className='text-xs px-4 py-4 text-center' style={{color:MUTED}}>
-            Sin pagos registrados en {formatPeriodLabel(selectedPeriod)}
+            Sin pagos recibidos en {formatPeriodLabel(selectedPeriod)}
           </p>
           :pagosMes.slice(0,50).map((p,i)=>(
             <div key={p.id} className='flex items-center justify-between px-4 py-2.5 text-sm'
@@ -303,7 +357,7 @@ export default function PagosTab({ BG, CARD, CARD2, BORDER, TEXT, MUTED }: {
               </div>
               <div className='text-right flex-shrink-0'>
                 <span className='font-bold' style={{color:'#6ee7b7'}}>{fmt(p.amount)}</span>
-                <span className='text-xs ml-2' style={{color:MUTED}}>{p.period}</span>
+                <span className='text-xs ml-2' style={{color:MUTED}}>{fechaCorta(p.created_at)} · cubre {periodoCorto(p.period)}</span>
               </div>
             </div>
           ))
