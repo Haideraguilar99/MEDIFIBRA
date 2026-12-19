@@ -4,13 +4,15 @@ import PagosTab from '@/components/PagosTab';
 import ResultadosTab from '@/components/ResultadosTab';
 import CobranzasTab from '@/components/CobranzasTab'
 import ReportesTab  from '@/components/ReportesTab';
+import PrecintosTab from '@/components/PrecintosTab'
+import MapaTab from '@/components/MapaTab'
 import { useEffect, useState, useCallback, useMemo, memo } from 'react'
 import { CLASSIFICATIONS, CLASS_CONFIG, getCC, isProtected, type Classification } from '@/lib/classification'
 import { formatCurrency } from '@/lib/plans'
 import { Wifi, Users, UserCheck, UserX, DollarSign, Plus, Trash2, Pencil, X, Tv,
          CreditCard, CheckCircle, Clock, BarChart2, AlertCircle, FileText, LogOut,
          Phone, MapPin, Calendar, UserPlus, Image, Sun, Moon, MessageCircle,
-         LayoutDashboard, Menu, ChevronLeft, Upload, Eye } from 'lucide-react'
+         LayoutDashboard, Menu, ChevronLeft, Upload, Eye, Tag, Map as MapIcon } from 'lucide-react'
 import NextImage from 'next/image'
 import toast, { Toaster } from 'react-hot-toast'
 import Link from 'next/link'
@@ -97,6 +99,8 @@ const NAV_ITEMS = [
   { key:'tecnicos',  label:'Técnicos',   icon: UserCheck       },
   { key:'cobranzas', label:'Cobranzas',   icon: DollarSign      },
   { key:'sin_fecha',    label:'Sin Fecha',    icon: Calendar        },
+  { key:'precintos', label:'Precintos y cajas', icon: Tag        },
+  { key:'mapa',      label:'Mapa de zonas',     icon: MapIcon    },
 ] as const
 
 export default function Dashboard() {
@@ -130,7 +134,7 @@ export default function Dashboard() {
   const [form,         setForm]         = useState(EMPTY_CLIENT)
 
   const [dbStatus,     setDbStatus]     = useState<'checking'|'ok'|'error'>('checking')
-  const [tab,          setTab]          = useState<'dashboard'|'plans'|'clients'|'payments'|'reports'|'tecnicos'|'resultados'|'cobranzas'|'sin_fecha'>('dashboard')
+  const [tab,          setTab]          = useState<'dashboard'|'plans'|'clients'|'payments'|'reports'|'tecnicos'|'resultados'|'cobranzas'|'sin_fecha'|'precintos'|'mapa'>('dashboard')
   const [search,       setSearch]       = useState('')
   const [filterPlan,   setFilterPlan]   = useState('')
   const [filterStatus, setFilterStatus] = useState('')
@@ -295,6 +299,7 @@ export default function Dashboard() {
   const navTabLabel: Record<string,string> = {
     dashboard:'Dashboard', plans:'Planes', clients:'Clientes',
     payments:'Pagos', reports:'Reportes', tecnicos:'Técnicos', cobranzas:'Cobranzas', sin_fecha:'Sin Fecha',
+    precintos:'Precintos y cajas', mapa:'Mapa de zonas',
   }
 
   return (
@@ -756,6 +761,8 @@ export default function Dashboard() {
               </div>
             )}
 
+            {tab==='precintos'&&(<PrecintosTab key={tab} dark={dark}/>)}
+            {tab==='mapa'&&(<MapaTab key={tab} dark={dark}/>)}
             {tab==='reports'&&(
               <ReportesTab key={tab} BG={BG} CARD={CARD} CARD2={CARD2} BORDER={BORDER} TEXT={TEXT} MUTED={MUTED}/>
             )}

@@ -2,7 +2,7 @@
 import React, { useState, useEffect, useCallback } from 'react';
 import { Plus, Pencil, Trash2, MessageCircle, Phone, Search, X, Calendar, RefreshCw, Eye } from 'lucide-react';
 
-interface Technician { id:number; name:string; cedula:string; phone:string; cellphone:string; email:string; photo_url:string; role:string; specialty:string; status:string; notes:string; created_at:string; }
+interface Technician { id:number; name:string; cedula:string; phone:string; cellphone:string; email:string; photo_url:string; role:string; specialty:string; status:string; notes:string; created_at:string; puede_registrar_cajas?:number; }
 interface ClientResult { id:number; name:string; address:string; neighborhood:string; commune:string; cellphone:string; plan:string; status:string; cedula:string; punto_referencia:string; }
 interface WorkOrder { id:number; order_number:string; technician_id:number; client_id:number; task_type:string; task_description:string; priority:string; scheduled_date:string; scheduled_time:string; status:string; notes:string; created_by:string; whatsapp_tech_sent:number; whatsapp_client_sent:number; created_at:string; technician_name?:string; technician_phone?:string; technician_role?:string; client_name?:string; client_address?:string; client_phone?:string; client_plan?:string; client_status?:string; client_neighborhood?:string; client_punto_referencia?:string; completion_notes?:string; started_at?:string; completed_at?:string; duration_minutes?:number; after_photos?:string; tech_resultado?:string; foto_referencia?:string; }
 
@@ -71,6 +71,7 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
   const [technicians,setTechnicians]=useState<Technician[]>([]);
   const [workOrders,setWorkOrders]=useState<WorkOrder[]>([]);
   const [loadT,setLoadT]=useState(false);
+  const [permisoId,setPermisoId]=useState<number|null>(null);
   const [loadO,setLoadO]=useState(false);
   const [saving,setSaving]=useState(false);
   const [showTM,setShowTM]=useState(false);
@@ -102,6 +103,17 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
   function openET(t:Technician){ setEditT(t); setTForm({name:t.name,cedula:t.cedula,phone:t.phone,cellphone:t.cellphone,email:t.email,photo_url:t.photo_url,role:t.role,specialty:t.specialty,status:t.status,notes:t.notes}); setShowTM(true); }
   async function saveT(){ if(!tForm.name.trim()){alert('El nombre es requerido');return;} setSaving(true); try{ const r=await fetch(editT?`/api/technicians/${editT.id}`:'/api/technicians',{method:editT?'PUT':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(tForm)}); if(!r.ok){const e=await r.json();alert(e.error??'Error');return;} setShowTM(false);fetchT(); }finally{setSaving(false);} }
   async function delT(id:number,name:string){ if(!confirm(`Eliminar a ${name}?`))return; const r=await fetch(`/api/technicians/${id}`,{method:'DELETE'}); if(!r.ok){const e=await r.json();alert(e.error??'Error');return;} fetchT(); }
+
+  async function cambiarPermiso(t:Technician){
+    const puede=!t.puede_registrar_cajas;
+    setPermisoId(t.id);
+    try{
+      const r=await fetch(`/api/technicians/${t.id}/permiso-cajas`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({puede})});
+      const d=await r.json().catch(()=>null);
+      if(!r.ok){alert(d?.error??'No se pudo cambiar el permiso');return;}
+      setTechnicians(p=>p.map(x=>x.id===t.id?{...x,puede_registrar_cajas:d.puede_registrar_cajas}:x));
+    }catch{alert('No hay conexión. El permiso no cambió.');}finally{setPermisoId(null);}
+  }
 
   function openNO(){ setEditO(null); setOForm({...EMPTY_O}); setSelC(null); setCs(''); setShowOM(true); }
   function openEO(o:WorkOrder){ setEditO(o); setOForm({technician_ids:[o.technician_id],technician_id:o.technician_id,client_id:o.client_id,task_type:o.task_type,task_description:o.task_description,priority:o.priority,scheduled_date:o.scheduled_date,scheduled_time:o.scheduled_time,notes:o.notes,created_by:o.created_by,fotos_referencia: (() => { try { const v = o.foto_referencia ?? ''; if (!v) return []; const p = JSON.parse(v); return Array.isArray(p) ? p : [v]; } catch { return o.foto_referencia ? [o.foto_referencia] : []; } })()}); setSelC({id:o.client_id,name:o.client_name??'',address:o.client_address??'',neighborhood:o.client_neighborhood??'',commune:'',cellphone:o.client_phone??'',plan:o.client_plan??'',status:o.client_status??'',cedula:'',punto_referencia:o.client_punto_referencia??''}); setCs(o.client_name??'');setShowOM(true); }
@@ -232,6 +244,14 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
                           </div>
                         )}
                       </div>
+                      {/* Permiso para registrar cajas en sitio */}
+                      <button type="button" role="switch" aria-checked={!!t.puede_registrar_cajas} disabled={permisoId===t.id} onClick={()=>cambiarPermiso(t)}
+                        style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:12, width:'100%', minHeight:44, padding:'0 12px', background:CARD2, border:`1px solid ${BORDER}`, borderRadius:8, color:TEXT, fontSize:14, fontWeight:600, cursor:'pointer', opacity:permisoId===t.id?0.6:1 }}>
+                        Puede registrar cajas
+                        <span aria-hidden style={{ width:40, height:24, borderRadius:12, padding:3, flexShrink:0, background:t.puede_registrar_cajas?'#16a34a':'#6b7280', transition:'background 0.15s' }}>
+                          <span style={{ display:'block', width:18, height:18, borderRadius:'50%', background:'#fff', transform:t.puede_registrar_cajas?'translateX(16px)':'none', transition:'transform 0.15s' }}/>
+                        </span>
+                      </button>
                       {/* Footer */}
                       <div style={{ marginTop:'auto', paddingTop:12, borderTop:`1px solid ${BORDER}`, display:'flex', justifyContent:'space-between', alignItems:'center' }}>
                         <div style={{ display:'flex', alignItems:'center', gap:6 }}>

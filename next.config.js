@@ -25,7 +25,7 @@ const nextConfig = {
           // Controla info enviada en cabecera Referer
           { key: 'Referrer-Policy', value: 'strict-origin-when-cross-origin' },
           // Restringe APIs del browser innecesarias
-          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(), payment=()' },
+          { key: 'Permissions-Policy', value: 'camera=(), microphone=(), geolocation=(self), payment=()' },
           // Protección XSS legacy para browsers antiguos
           { key: 'X-XSS-Protection', value: '1; mode=block' },
           // CSP: permite recursos propios + CDNs usados en el proyecto
@@ -38,7 +38,8 @@ const nextConfig = {
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob: https:",
               "font-src 'self' data:",
-              "connect-src 'self' https://*.turso.io wss://*.turso.io https://api.anthropic.com",
+              "connect-src 'self' https://*.turso.io wss://*.turso.io https://api.anthropic.com https://tiles.openfreemap.org https://api.maptiler.com",
+              "worker-src 'self' blob:",
               "frame-ancestors 'none'",
               "base-uri 'self'",
               "form-action 'self'",
