@@ -66,7 +66,7 @@ export default function ReportesTab({ CARD, CARD2, BORDER, MUTED }: Props) {
     setError(null)
     try {
       const res  = await fetch('/api/reportes/mensual?period=' + selected)
-      if (!res.ok) throw new Error('Error ' + res.status)
+      if (!res.ok) throw new Error('HTTP ' + res.status)
       const blob = await res.blob()
       const url  = URL.createObjectURL(blob)
       const a    = document.createElement('a')
@@ -84,25 +84,25 @@ export default function ReportesTab({ CARD, CARD2, BORDER, MUTED }: Props) {
   }
 
   return (
-    <div className="space-y-5 p-4">
+    <div className="space-y-5">
 
       <div className="flex items-center gap-3">
         <FileSpreadsheet className="w-5 h-5" style={{ color: BLUE }} />
-        <h2 className="text-lg font-bold text-white">Reportes y Estadisticas</h2>
+        <h2 className="text-2xl font-bold tracking-tight">Reportes</h2>
       </div>
 
       <div style={{ backgroundColor: CARD, border: '1px solid ' + BORDER }}
         className="rounded-xl p-5">
 
-        <h3 className="text-sm font-semibold mb-5 text-white">Selecciona el mes a reportar</h3>
+        <h3 className="text-sm font-semibold mb-5">Selecciona el mes a reportar</h3>
 
         <div className="space-y-5 mb-5">
           {years.map(yr => (
             <div key={yr}>
               <div className="flex items-center gap-3 mb-3">
                 <div className="h-px flex-1" style={{ backgroundColor: BORDER }} />
-                <span className="text-xs font-bold tracking-widest px-2.5 py-0.5 rounded-full"
-                  style={{ color: BLUE, backgroundColor: 'rgba(59,130,246,0.12)' }}>
+                <span className="text-sm font-bold tracking-widest px-2.5 py-0.5 rounded-full"
+                  style={{ color: 'var(--c-pt)', backgroundColor: 'var(--c-ps)' }}>
                   {yr}
                 </span>
                 <div className="h-px flex-1" style={{ backgroundColor: BORDER }} />
@@ -118,14 +118,14 @@ export default function ReportesTab({ CARD, CARD2, BORDER, MUTED }: Props) {
                       title={mo.available ? mo.label : 'Disponible desde el dia 4'}
                       className="rounded-xl py-4 text-center transition-all border"
                       style={{
-                        backgroundColor: isSel ? 'rgba(59,130,246,0.15)' : CARD2,
-                        borderColor    : isSel ? BLUE : 'transparent',
+                        backgroundColor: isSel ? 'var(--c-ps)' : CARD2,
+                        borderColor    : isSel ? 'var(--c-pt)' : 'transparent',
                         opacity        : mo.available ? 1 : 0.3,
                         cursor         : mo.available ? 'pointer' : 'not-allowed',
                       }}
                     >
                       <p className="text-sm font-bold"
-                        style={{ color: isSel ? '#93c5fd' : '#e2e8f0' }}>
+                        style={{ color: isSel ? 'var(--c-pt)' : 'var(--c-t)' }}>
                         {mo.short}
                       </p>
                       <div className="flex justify-center mt-2">
@@ -150,11 +150,11 @@ export default function ReportesTab({ CARD, CARD2, BORDER, MUTED }: Props) {
               ? <CheckCircle className="w-4 h-4 mt-0.5 shrink-0" style={{ color: GRN }} />
               : <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" style={{ color: YLW }} />}
             <div>
-              <p className="text-sm font-semibold text-white">{info.label}</p>
-              <p className="text-xs mt-1" style={{ color: '#94a3b8' }}>
+              <p className="text-sm font-semibold">{info.label}</p>
+              <p className="text-sm mt-1" style={{ color: MUTED }}>
                 {canDl
-                  ? 'Clientes sin pago, tasa de exito de cobro, recaudo por metodo y faltante por plan'
-                  : 'Estara disponible a partir del dia 4 del mes en curso'}
+                  ? 'Clientes sin pago, tasa de éxito de cobro, recaudo por método y faltante por plan'
+                  : 'Estará disponible a partir del día 4 del mes en curso'}
               </p>
             </div>
           </div>
@@ -163,9 +163,9 @@ export default function ReportesTab({ CARD, CARD2, BORDER, MUTED }: Props) {
         <button
           onClick={handleDownload}
           disabled={!canDl || downloading}
-          className="w-full flex items-center justify-center gap-3 py-4 rounded-xl font-semibold text-base text-white transition-all"
+          className="w-full flex items-center justify-center gap-3 py-4 rounded-xl font-semibold text-base text-white"
           style={{
-            backgroundColor: canDl ? '#1d4ed8' : '#374151',
+            backgroundColor: canDl ? 'var(--c-p)' : '#475569',
             opacity: !canDl || downloading ? 0.6 : 1,
             cursor : !canDl || downloading ? 'not-allowed' : 'pointer',
           }}
@@ -182,15 +182,15 @@ export default function ReportesTab({ CARD, CARD2, BORDER, MUTED }: Props) {
           }
         </button>
 
-        {error && <p className="mt-3 text-xs text-center text-red-400">{error}</p>}
+        {error && <p className="mt-3 text-sm text-center text-[var(--c-er)]">{error}</p>}
       </div>
 
       <div style={{ backgroundColor: CARD, border: '1px solid ' + BORDER }}
         className="rounded-xl p-5">
-        <h3 className="text-sm font-semibold mb-4 text-white">El reporte Excel incluye 4 hojas</h3>
+        <h3 className="text-sm font-semibold mb-4">El reporte Excel incluye 4 hojas</h3>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {[
-            { c: BLUE,      t: 'Hoja 1 — Resumen Ejecutivo', d: 'Ingresos, tasa de exito, deuda estimada y recaudo por Efectivo, Bancolombia y Nequi' },
+            { c: BLUE,      t: 'Hoja 1 — Resumen Ejecutivo', d: 'Ingresos, tasa de éxito, deuda estimada y recaudo por Efectivo, Bancolombia y Nequi' },
             { c: '#ef4444', t: 'Hoja 2 — Clientes Sin Pago',  d: 'Lista con nombre, plan, valor mensual, clasificacion y celular' },
             { c: YLW,       t: 'Hoja 3 — Faltante por Plan',  d: 'Cuanto falta cobrar agrupado por cada plan de internet' },
             { c: '#8b5cf6', t: 'Hoja 4 — Sin Cobro Enviado',  d: 'Clientes activos sin mensaje de cobranza enviado este mes' },
@@ -200,8 +200,8 @@ export default function ReportesTab({ CARD, CARD2, BORDER, MUTED }: Props) {
               <div className="w-2.5 h-2.5 rounded-full mt-0.5 shrink-0"
                 style={{ backgroundColor: item.c }} />
               <div>
-                <p className="text-xs font-semibold text-white">{item.t}</p>
-                <p className="text-xs mt-0.5" style={{ color: '#64748b' }}>{item.d}</p>
+                <p className="text-sm font-semibold">{item.t}</p>
+                <p className="text-sm mt-0.5" style={{ color: MUTED }}>{item.d}</p>
               </div>
             </div>
           ))}

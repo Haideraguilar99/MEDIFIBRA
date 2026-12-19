@@ -4,21 +4,17 @@ import { db } from '@/lib/db'
 export async function POST(req: Request) {
   try {
     const { period, dia_pago } = await req.json()
-    if (!period) return NextResponse.json({ error: 'Falta period (YYYY-MM)' }, { status: 400 })
+    if (typeof period !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return NextResponse.json({ error: 'Falta period (YYYY-MM)' }, { status: 400 })
 
     const [year, month] = period.split('-').map(Number)
 
-    const whereClause = dia_pago
-      ? `AND c.dia_pago = '${dia_pago}'`
-      : `AND c.dia_pago != ''`
-
-    const clients = await db.execute(`
+    const clients = await db.execute({ sql: `
       SELECT c.id, c.name, c.plan, c.plan_value, c.incluye_tv, c.dia_pago
       FROM clients c
       WHERE c.status = 'active'
         AND c.classification NOT IN ('RECOGER_EQUIPO','USUARIO_PERDIDO','SUSPENDIDO')
-        ${whereClause}
-    `)
+        AND (c.dia_pago = ? OR (? = '' AND c.dia_pago != ''))
+    `, args: [String(dia_pago ?? ''), String(dia_pago ?? '')] })
 
     let created = 0
     let skipped = 0
@@ -46,6 +42,7 @@ export async function POST(req: Request) {
 
     return NextResponse.json({ ok: true, created, skipped, period })
   } catch (e) {
+    console.error('[POST /api/invoices/generar]', e)
     return NextResponse.json({ error: 'Error al generar' }, { status: 500 })
   }
 }

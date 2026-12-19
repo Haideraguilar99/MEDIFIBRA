@@ -3,12 +3,12 @@ import { useEffect, useRef, useState } from 'react'
 import { LngLatBounds, Map as Mapa, Marker, NavigationControl, setWorkerUrl } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { Caja } from '@/lib/cajas'
+import { CENTRO_MEDELLIN, INCLINACION_3D, ZOOM_MAXIMO, estiloDe, guardarVista, leerVista, permitirGiro, ponerRelieve, registrarRelieve, type Fondo } from './capas'
 
 // El archivo debe ser el worker de la misma version de maplibre-gl del package.json.
 setWorkerUrl('/maplibre/worker-6.22.0.mjs')
 
-const CALLES = 'https://tiles.openfreemap.org/styles/liberty'
-const MEDELLIN: [number, number] = [-75.609, 6.253]
+registrarRelieve()
 
 const RANGOS = [
   { min: 17, color: '#b3231b', label: '17 o más' },
@@ -18,8 +18,19 @@ const RANGOS = [
 ]
 const colorDe = (n: number) => (RANGOS.find(r => n >= r.min) ?? RANGOS[3]).color
 
-export default function MapaCajas({ cajas, elegida, elegir, maptiler }: {
-  cajas: Caja[]; elegida: number | null; elegir: (id: number) => void; maptiler: string | null
+function Selector({ nombre, valor, opciones, elegir }: { nombre: string; valor: string; opciones: string[]; elegir: (v: string) => void }) {
+  return (
+    <div role="group" aria-label={nombre} className="flex rounded-lg bg-white p-1 shadow-md">
+      {opciones.map(o => (
+        <button key={o} type="button" aria-pressed={o === valor} onClick={() => elegir(o)}
+          className={`h-9 min-w-11 cursor-pointer rounded-md px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-[#1b2a6b] ${o === valor ? 'bg-[#1b2a6b] text-white' : 'text-slate-700 hover:bg-slate-100'}`}>{o}</button>
+      ))}
+    </div>
+  )
+}
+
+export default function MapaCajas({ cajas, elegida, elegir }: {
+  cajas: Caja[]; elegida: number | null; elegir: (id: number) => void
 }) {
   const cont = useRef<HTMLDivElement>(null)
   const mapa = useRef<Mapa | null>(null)
@@ -28,7 +39,9 @@ export default function MapaCajas({ cajas, elegida, elegir, maptiler }: {
   const alElegir = useRef(elegir)
   const [fondo, setFondo] = useState<'cargando' | 'ok' | 'falla'>('cargando')
   const [sinMapa, setSinMapa] = useState(false)
-  const [satelite, setSatelite] = useState(false)
+  // Este componente solo se carga en el navegador (ssr: false).
+  const [vista, setVista] = useState(() => leerVista({ tresD: true, fondo: 'satelite' }))
+  const actual = useRef(vista)
 
   useEffect(() => { alElegir.current = elegir }, [elegir])
 
@@ -37,17 +50,20 @@ export default function MapaCajas({ cajas, elegida, elegir, maptiler }: {
     const puestas = marcas.current
     let m: Mapa
     try {
-      m = new Mapa({ container: cont.current, style: CALLES, center: MEDELLIN, zoom: 13, attributionControl: { compact: true }, dragRotate: false, pitchWithRotate: false,
-        locale: { 'NavigationControl.ZoomIn': 'Acercar', 'NavigationControl.ZoomOut': 'Alejar', 'Map.Title': 'Mapa de cajas', 'AttributionControl.ToggleAttribution': 'Fuente del mapa' } })
+      m = new Mapa({ container: cont.current, style: estiloDe(actual.current.fondo), center: CENTRO_MEDELLIN, zoom: 16, pitch: actual.current.tresD ? INCLINACION_3D : 0, maxPitch: 78, maxZoom: ZOOM_MAXIMO, attributionControl: { compact: true },
+        pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+        locale: { 'NavigationControl.ZoomIn': 'Acercar', 'NavigationControl.ZoomOut': 'Alejar', 'NavigationControl.ResetBearing': 'Volver al norte', 'Map.Title': 'Mapa de cajas', 'AttributionControl.ToggleAttribution': 'Fuente del mapa' } })
     } catch (e) {
       console.error('[Mapa de zonas]', e)
       // eslint-disable-next-line react-hooks/set-state-in-effect -- el navegador no tiene WebGL
       setSinMapa(true)
       return
     }
-    m.addControl(new NavigationControl({ showCompass: false }), 'top-right')
-    m.on('style.load', () => setFondo('ok'))
-    m.on('error', e => { console.error('[Mapa de zonas]', e.error); if (!m.isStyleLoaded()) setFondo(f => (f === 'ok' ? f : 'falla')) })
+    m.addControl(new NavigationControl({ visualizePitch: false }), 'top-right')
+    permitirGiro(m, actual.current.tresD)
+    m.on('style.load', () => { if (actual.current.fondo === 'calles') setFondo('ok'); ponerRelieve(m, actual.current.tresD) })
+    m.on('sourcedata', e => { if (e.sourceId === 'satelite' && e.tile) setFondo('ok') })
+    m.on('error', e => { console.error('[Mapa de zonas]', e.error); if (!m.isStyleLoaded() || ('sourceId' in e && e.sourceId === 'satelite')) setFondo(f => (f === 'ok' ? f : 'falla')) })
     mapa.current = m
     return () => { puestas.clear(); encuadrado.current = false; mapa.current = null; m.remove() }
   }, [])
@@ -69,14 +85,14 @@ export default function MapaCajas({ cajas, elegida, elegir, maptiler }: {
         b.type = 'button'
         b.className = 'cursor-pointer focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-black rounded-lg'
         const n = document.createElement('span')
-        n.className = 'flex min-w-12 flex-col items-center rounded-lg border-2 border-white px-2 py-1 text-white shadow-lg'
+        n.className = "relative flex min-w-12 flex-col items-center rounded-lg border-2 border-white px-2 py-1 text-white shadow-lg after:absolute after:-bottom-2 after:left-1/2 after:size-3 after:-translate-x-1/2 after:rotate-45 after:border-b-2 after:border-r-2 after:border-white after:bg-inherit after:content-['']"
         const num = document.createElement('b')
-        num.className = 'text-lg leading-none tabular-nums'
+        num.className = 'relative z-10 text-lg leading-none tabular-nums'
         const caja = document.createElement('span')
-        caja.className = 'mt-0.5 max-w-24 truncate text-xs font-semibold leading-tight'
+        caja.className = 'relative z-10 mt-0.5 max-w-24 truncate text-xs font-semibold leading-tight'
         n.append(num, caja); b.append(n)
         b.addEventListener('click', e => { e.stopPropagation(); alElegir.current(c.id) })
-        x = { m: new Marker({ element: b }).setLngLat(pos).addTo(m), n, num, caja }
+        x = { m: new Marker({ element: b, anchor: 'bottom', offset: [0, -10], opacityWhenCovered: '0.45' }).setLngLat(pos).addTo(m), n, num, caja }
         marcas.current.set(c.id, x)
       }
       x.m.setLngLat(pos)
@@ -91,7 +107,7 @@ export default function MapaCajas({ cajas, elegida, elegir, maptiler }: {
     for (const [id, x] of marcas.current) if (!vivas.has(id)) { x.m.remove(); marcas.current.delete(id) }
     if (!encuadrado.current && vivas.size) {
       encuadrado.current = true
-      m.fitBounds(limites, { padding: 70, maxZoom: 17, animate: false })
+      m.fitBounds(limites, { padding: { top: 130, right: 70, bottom: 50, left: 60 }, maxZoom: 18, animate: false, pitch: m.getPitch() })
     }
   }, [cajas, elegida])
 
@@ -100,20 +116,30 @@ export default function MapaCajas({ cajas, elegida, elegir, maptiler }: {
     if (elegida === ultima.current) return
     ultima.current = elegida
     const c = cajas.find(k => k.id === elegida)
-    if (c?.latitud != null && c.longitud != null) mapa.current?.easeTo({ center: [c.longitud, c.latitud], zoom: Math.max(mapa.current.getZoom(), 16) })
+    if (c?.latitud != null && c.longitud != null) mapa.current?.easeTo({ center: [c.longitud, c.latitud], zoom: Math.max(mapa.current.getZoom(), 18) })
   }, [elegida, cajas])
 
-  const cambiarFondo = () => {
-    const s = !satelite
-    setSatelite(s); setFondo('cargando')
-    mapa.current?.setStyle(s ? `https://api.maptiler.com/maps/hybrid/style.json?key=${encodeURIComponent(maptiler ?? '')}` : CALLES)
+  const cambiar = (n: { tresD?: boolean; fondo?: Fondo }) => {
+    const m = mapa.current
+    const v = { ...actual.current, ...n }
+    if (!m || (v.tresD === actual.current.tresD && v.fondo === actual.current.fondo)) return
+    const otroFondo = v.fondo !== actual.current.fondo
+    actual.current = v
+    setVista(v); guardarVista(v)
+    if (otroFondo) { setFondo('cargando'); m.setStyle(estiloDe(v.fondo), { diff: false }); return }
+    permitirGiro(m, v.tresD)
+    ponerRelieve(m, v.tresD)
+    m.easeTo(v.tresD ? { pitch: INCLINACION_3D, zoom: Math.max(m.getZoom(), 15.5) } : { pitch: 0, bearing: 0 })
   }
 
   if (sinMapa) return <div className="grid h-full place-items-center p-6 text-center">Este navegador no puede mostrar el mapa. Use la lista de cajas o pruebe con Chrome o Safari actualizado.</div>
   return (
     <div className="relative h-full w-full bg-[#e8ecef]">
       <div ref={cont} className="h-full w-full" />
-      {maptiler && <button type="button" aria-pressed={satelite} onClick={cambiarFondo} className="absolute left-3 top-3 z-10 h-11 cursor-pointer rounded-lg bg-white px-4 text-sm font-semibold text-slate-900 shadow-md">{satelite ? 'Ver calles' : 'Ver satélite'}</button>}
+      <div className="absolute left-3 top-3 z-10 flex max-w-[calc(100%-5rem)] flex-wrap gap-2">
+        <Selector nombre="Dimensión del mapa" valor={vista.tresD ? '3D' : '2D'} opciones={['2D', '3D']} elegir={v => cambiar({ tresD: v === '3D' })} />
+        <Selector nombre="Fondo del mapa" valor={vista.fondo === 'satelite' ? 'Satélite' : 'Calles'} opciones={['Satélite', 'Calles']} elegir={v => cambiar({ fondo: v === 'Satélite' ? 'satelite' : 'calles' })} />
+      </div>
       {fondo === 'falla' && <p role="status" className="absolute inset-x-3 bottom-10 z-10 mx-auto w-fit rounded-lg bg-white px-3 py-2 text-sm font-medium text-slate-900 shadow-md">El fondo del mapa no cargó. Las cajas siguen disponibles.</p>}
     </div>
   )

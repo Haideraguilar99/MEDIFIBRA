@@ -106,9 +106,8 @@ export default function LoginPage() {
   }
 
   return (
-    <div style={{ display:'flex', minHeight:'100vh', background:'#0c0e14', fontFamily:'Inter,system-ui,sans-serif' }}>
+    <div style={{ display:'flex', minHeight:'100vh', background:'#0c0e14', fontFamily:'var(--font-inter),system-ui,sans-serif' }}>
       <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap');
         @keyframes mfPulse {
           0%,100%{ opacity:1; text-shadow:0 0 20px rgba(220,38,38,1),0 0 50px rgba(220,38,38,0.4); }
           50%    { opacity:0.45; text-shadow:0 0 8px rgba(220,38,38,0.3); }
@@ -140,10 +139,10 @@ export default function LoginPage() {
           box-sizing: border-box;
         }
         .mf-field:focus {
-          border-color: #6366f1;
+          border-color: #4f6ef7;
           box-shadow: 0 0 0 3px rgba(99,102,241,.15);
         }
-        .mf-field::placeholder { color: #2d3a4f; }
+        .mf-field::placeholder { color: #8491a7; }
         .mf-field:disabled     { opacity: .4; cursor: not-allowed; }
         .mf-field-pass         { padding-right: 48px; }
         @media (max-width: 1023px) {

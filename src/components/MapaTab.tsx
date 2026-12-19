@@ -12,7 +12,6 @@ const clientesDe = (n: number) => `${n} ${n === 1 ? 'cliente' : 'clientes'}`
 
 export default function MapaTab({ dark }: { dark: boolean }) {
   const [cajas, setCajas] = useState<Caja[] | null>(null)
-  const [maptiler, setMaptiler] = useState<string | null>(null)
   const [error, setError] = useState('')
   const [q, setQ] = useState('')
   const [elegida, setElegida] = useState<number | null>(null)
@@ -24,8 +23,8 @@ export default function MapaTab({ dark }: { dark: boolean }) {
 
   const cargar = useCallback(async () => {
     try {
-      const d = await pedir<{ cajas: Caja[]; maptiler: string | null }>('/api/cajas')
-      setCajas(d.cajas); setMaptiler(d.maptiler); setError('')
+      const d = await pedir<{ cajas: Caja[] }>('/api/cajas')
+      setCajas(d.cajas); setError('')
     } catch (e) { setError(mensajeDe(e)) }
   }, [])
 
@@ -84,7 +83,7 @@ export default function MapaTab({ dark }: { dark: boolean }) {
 
       <div className="grid gap-4 lg:h-[calc(100dvh-14rem)] lg:min-h-[30rem] lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className={`${cTarjeta} relative isolate h-[55dvh] min-h-80 overflow-hidden lg:h-auto`}>
-          <Mapa cajas={cajas} elegida={elegida} elegir={elegir} maptiler={maptiler} />
+          <Mapa cajas={cajas} elegida={elegida} elegir={elegir} />
           {ubicadas === 0 && <p className="absolute inset-x-4 top-1/2 z-10 mx-auto max-w-sm -translate-y-1/2 rounded-xl bg-white p-4 text-center text-slate-900 shadow-lg"><b className="block">Todavía no hay cajas ubicadas</b>Aparecerán aquí cuando un técnico autorizado las registre en sitio.</p>}
         </div>
 

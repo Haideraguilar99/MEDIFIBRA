@@ -17,7 +17,7 @@ const PUBLIC = [
   '/api/orden-publica',
   '/api/cron',
   '/factura',
-  '/api/invoices',
+  '/api/factura-publica/',
 ]
 
 export async function proxy(req: NextRequest) {

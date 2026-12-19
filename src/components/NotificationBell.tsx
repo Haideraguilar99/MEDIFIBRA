@@ -66,7 +66,7 @@ function playChime() {
 
 const URGENCY: Record<number, { label: string; color: string; bg: string; border: string }> = {
   0: { label: 'Vence HOY',        color: '#ef4444', bg: '#2d0a0a', border: '#991b1b' },
-  1: { label: 'Vence manana',     color: '#f97316', bg: '#2a1400', border: '#9a3412' },
+  1: { label: 'Vence mañana',     color: '#f97316', bg: '#2a1400', border: '#9a3412' },
   2: { label: 'Vence en 2 dias',  color: '#fb923c', bg: '#271200', border: '#9a3412' },
   3: { label: 'Vence en 3 dias',  color: '#eab308', bg: '#1c1400', border: '#92400e' },
   4: { label: 'Vence en 4 dias',  color: '#a3e635', bg: '#0f1f02', border: '#365314' },
@@ -102,7 +102,7 @@ export default function NotificationBell({
       prevCountRef.current = newCount
     } catch (err) {
       console.error('[NotificationBell]', err)
-      setError('No se pudo cargar. Verifica la conexion.')
+      setError('No se pudo cargar. Verifique la conexión.')
     } finally {
       setLoading(false)
     }
@@ -140,45 +140,25 @@ export default function NotificationBell({
 
   return (
     <div className="relative">
-      <style>{`
-        @keyframes bellPulse {
-          0%, 100% { transform: scale(1); opacity: 1; }
-          50%       { transform: scale(1.18); opacity: 0.85; }
-        }
-        @keyframes bellTilt {
-          0%, 100% { transform: rotate(0deg); }
-          15%       { transform: rotate(-12deg); }
-          30%       { transform: rotate(12deg); }
-          45%       { transform: rotate(-8deg); }
-          60%       { transform: rotate(8deg); }
-          75%       { transform: rotate(-4deg); }
-          90%       { transform: rotate(4deg); }
-        }
-        @keyframes badgePulse {
-          0%, 100% { box-shadow: 0 0 0 0 rgba(239,68,68,0.5); }
-          50%       { box-shadow: 0 0 0 4px rgba(239,68,68,0); }
-        }
-      `}</style>
-
       <button
         onClick={handleToggle}
+        aria-label={'Recordatorios de pago: ' + totalCount} aria-expanded={open}
         title={totalCount + ' cliente' + (totalCount !== 1 ? 's' : '') + ' proximo' + (totalCount !== 1 ? 's' : '') + ' a pagar'}
         className="relative flex items-center justify-center w-10 h-10 rounded-lg transition-all duration-200 hover:opacity-80 active:scale-95"
-        style={{ backgroundColor: CARD, border: '1px solid ' + (totalCount > 0 ? '#f59e0b' : BORDER) }}
+        style={{ backgroundColor: CARD, border: '1px solid ' + (totalCount > 0 ? 'var(--c-av)' : BORDER) }}
       >
         <Bell
           className="w-5 h-5"
           style={{
-            color: totalCount > 0 ? '#f59e0b' : LIGHT,
-            animation: totalCount > 0 ? 'bellTilt 2.5s ease-in-out infinite' : 'none',
+            color: totalCount > 0 ? 'var(--c-av)' : LIGHT,
+            
           }}
         />
         {totalCount > 0 && (
           <span
             className="absolute -top-1.5 -right-1.5 flex items-center justify-center min-w-[20px] h-5 px-1 text-[10px] font-extrabold text-white rounded-full leading-none select-none"
             style={{
-              backgroundColor: '#ef4444',
-              animation: 'badgePulse 1.8s ease-in-out infinite, bellPulse 2.5s ease-in-out infinite',
+              backgroundColor: '#dc2626',
             }}
           >
             {badgeLabel}
@@ -190,9 +170,9 @@ export default function NotificationBell({
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
           <div
-            className="absolute right-0 top-12 z-50 flex flex-col rounded-2xl shadow-2xl overflow-hidden"
+            className="fixed right-4 top-[4.25rem] z-50 flex flex-col rounded-2xl shadow-2xl overflow-hidden"
             style={{
-              width: '22rem',
+              width: 'min(22rem, calc(100vw - 2rem))',
               maxHeight: '82vh',
               backgroundColor: BG2,
               border: '1px solid ' + BORDER,
@@ -206,8 +186,8 @@ export default function NotificationBell({
               style={{ borderBottom: '1px solid ' + BORDER }}>
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0"
-                  style={{ backgroundColor: totalCount > 0 ? '#1c1400' : '#0d1f0d', border: '1px solid ' + (totalCount > 0 ? '#92400e' : '#166534') }}>
-                  <Bell className="w-4 h-4" style={{ color: totalCount > 0 ? '#eab308' : '#4ade80' }} />
+                  style={{ backgroundColor: totalCount > 0 ? 'var(--c-avs)' : 'var(--c-oks)' }}>
+                  <Bell className="w-4 h-4" style={{ color: totalCount > 0 ? 'var(--c-av)' : 'var(--c-ok)' }} />
                 </div>
                 <div className="min-w-0">
                   <h3 className="text-sm font-bold leading-tight" style={{ color: TEXT }}>Recordatorios de Pago</h3>
@@ -219,7 +199,7 @@ export default function NotificationBell({
               <div className="flex items-center gap-1.5 flex-shrink-0">
                 <button onClick={() => fetchUpcoming()} disabled={loading}
                   className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all hover:opacity-80 disabled:opacity-40"
-                  style={{ color: '#2563eb', backgroundColor: '#1e3a8a22', border: '1px solid #1e3a8a44' }}>
+                  style={{ color: 'var(--c-pt)', backgroundColor: 'var(--c-ps)' }}>
                   <RefreshCw className={'w-3 h-3 ' + (loading ? 'animate-spin' : '')} />
                   <span>Actualizar</span>
                 </button>
@@ -236,9 +216,9 @@ export default function NotificationBell({
               <div className="px-4 py-2.5 flex-shrink-0" style={{ borderBottom: '1px solid ' + BORDER }}>
                 <button onClick={handleIrCobros}
                   className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all hover:opacity-90"
-                  style={{ backgroundColor: '#1e3a8a', color: '#93c5fd', border: '1px solid #2563eb' }}>
+                  style={{ backgroundColor: 'var(--c-p)', color: '#fff' }}>
                   <CreditCard className="w-3.5 h-3.5" />
-                  Ir al modulo de Cobros ({totalCount} pendientes)
+                  Ir a Cobranzas ({totalCount} pendientes)
                 </button>
               </div>
             )}
@@ -247,7 +227,7 @@ export default function NotificationBell({
             <div className="overflow-y-auto flex-1 px-3 py-3 space-y-4">
               {error && (
                 <div className="flex items-start gap-2 p-3 rounded-xl text-sm"
-                  style={{ backgroundColor: '#2d0a0a', border: '1px solid #991b1b', color: '#fca5a5' }}>
+                  style={{ backgroundColor: 'var(--c-ers)', color: 'var(--c-er)' }}>
                   <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                   <span>{error}</span>
                 </div>
@@ -256,8 +236,8 @@ export default function NotificationBell({
               {!loading && !error && totalCount === 0 && (
                 <div className="flex flex-col items-center justify-center py-10 text-center">
                   <div className="flex items-center justify-center w-14 h-14 rounded-full mb-3"
-                    style={{ backgroundColor: '#052e16', border: '1px solid #166534' }}>
-                    <CheckCircle className="w-7 h-7 text-green-400" />
+                    style={{ backgroundColor: 'var(--c-oks)' }}>
+                    <CheckCircle className="w-7 h-7 text-[var(--c-ok)]" />
                   </div>
                   <p className="font-bold text-sm" style={{ color: TEXT }}>Todo en orden</p>
                   <p className="text-xs mt-1 max-w-[200px] leading-relaxed" style={{ color: MUTED }}>
@@ -280,9 +260,9 @@ export default function NotificationBell({
                 return (
                   <div key={days}>
                     <div className="flex items-center gap-2 mb-2 px-0.5">
-                      <span className="text-xs font-black uppercase tracking-wider" style={{ color: u.color }}>{u.label}</span>
+                      <span className="text-xs font-black uppercase tracking-wider" style={{ color: days < 2 ? 'var(--c-er)' : 'var(--c-av)' }}>{u.label}</span>
                       <span className="ml-auto text-xs font-bold px-2 py-0.5 rounded-full"
-                        style={{ backgroundColor: u.bg, color: u.color, border: '1px solid ' + u.border }}>
+                        style={{ backgroundColor: days < 2 ? 'var(--c-ers)' : 'var(--c-avs)', color: days < 2 ? 'var(--c-er)' : 'var(--c-av)' }}>
                         {group.length}
                       </span>
                     </div>
@@ -296,7 +276,7 @@ export default function NotificationBell({
                               <p className="text-xs mt-0.5" style={{ color: MUTED }}>{client.cellphone || client.phone || '—'}</p>
                             </div>
                             <div className="text-right flex-shrink-0">
-                              <p className="text-sm font-extrabold" style={{ color: '#22c55e' }}>{formatCOP(client.plan_value)}</p>
+                              <p className="text-sm font-extrabold" style={{ color: 'var(--c-ok)' }}>{formatCOP(client.plan_value)}</p>
                               <div className="flex items-center justify-end gap-1 mt-0.5">
                                 <Calendar className="w-2.5 h-2.5" style={{ color: MUTED }} />
                                 <span className="text-xs" style={{ color: MUTED }}>dia {client.dia_pago || client.paymentDay}</span>
@@ -305,7 +285,7 @@ export default function NotificationBell({
                           </div>
                           <div className="flex items-center gap-2 mt-2 px-2 py-1.5 rounded-lg"
                             style={{ backgroundColor: BG, border: '1px solid ' + BORDER }}>
-                            <CreditCard className="w-3.5 h-3.5 flex-shrink-0" style={{ color: '#2563eb' }} />
+                            <CreditCard className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--c-pt)' }} />
                             <span className="text-xs font-semibold truncate flex-1" style={{ color: TEXT }}>{client.plan}</span>
                             <span className="text-xs font-mono" style={{ color: MUTED }}>{getInvoiceNum(client.id)}</span>
                             <Clock className="w-3 h-3 flex-shrink-0" style={{ color: u.color }} />

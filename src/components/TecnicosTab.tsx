@@ -32,6 +32,9 @@ const TECH_ROLES = ['Tecnico Lider','Tecnico','Auxiliar Tecnico','Instalador','S
 const EMPTY_T = { name:'',cedula:'',phone:'',cellphone:'',email:'',photo_url:'',role:'Tecnico',specialty:'',status:'active',notes:'' };
 const EMPTY_O = { technician_ids:[] as number[],technician_id:0,client_id:0,task_type:'',task_description:'',priority:'normal',scheduled_date:'',scheduled_time:'',notes:'',created_by:'Ana María Ibarguen',fotos_referencia:[] as string[] };
 
+// Acerca el color al del texto para que se lea en claro y en oscuro.
+const tinta = (c:string) => `color-mix(in srgb, ${c} 55%, var(--c-t))`;
+
 const tCfg = (v:string) => TASK_TYPES.find(t=>t.value===v);
 const pCfg = (v:string) => PRIORITIES.find(p=>p.value===v);
 const sCfg = (v:string) => ORDER_STATUSES.find(s=>s.value===v);
@@ -49,7 +52,7 @@ interface TecnicosTabProps {
 }
 
 export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED }: TecnicosTabProps) {
-  const ACCENT = '#2563EB'
+  const ACCENT = 'var(--c-p)'
   // Objeto C mapeado a props del dashboard (modo claro/oscuro)
   const C = {
     bg: BG,
@@ -65,12 +68,14 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
   const iS: React.CSSProperties = {
     background: CARD2, border: `1px solid ${BORDER}`, color: TEXT,
     borderRadius: 8, padding: '10px 14px', width: '100%',
-    outline: 'none', fontSize: 14, boxSizing: 'border-box',
+    fontSize: 16, minHeight: 44, boxSizing: 'border-box',
   };
 
   const [technicians,setTechnicians]=useState<Technician[]>([]);
   const [workOrders,setWorkOrders]=useState<WorkOrder[]>([]);
   const [loadT,setLoadT]=useState(false);
+  const [errT,setErrT]=useState(false);
+  const [errO,setErrO]=useState(false);
   const [permisoId,setPermisoId]=useState<number|null>(null);
   const [loadO,setLoadO]=useState(false);
   const [saving,setSaving]=useState(false);
@@ -89,8 +94,9 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
   const [showCD,setShowCD]=useState(false);
   const [oTab,setOTab]=useState<'all'|'pending'|'in_progress'|'completed'|'cancelled'>('all');
 
-  const fetchT=useCallback(async()=>{ setLoadT(true); try{ const r=await fetch('/api/technicians'); const d=await r.json(); setTechnicians(d.technicians??[]); }catch(e){console.error(e);}finally{setLoadT(false);} },[]);
-  const fetchO=useCallback(async()=>{ setLoadO(true); try{ const r=await fetch('/api/work-orders?limit=200'); const d=await r.json(); setWorkOrders(d.workOrders??[]); }catch(e){console.error(e);}finally{setLoadO(false);} },[]);
+  // Un fallo siempre se avisa: nunca se muestra como "no hay datos".
+  const fetchT=useCallback(async()=>{ setLoadT(true); try{ const r=await fetch('/api/technicians'); if(!r.ok) throw new Error('HTTP '+r.status); const d=await r.json(); setTechnicians(d.technicians??[]); setErrT(false); }catch(e){console.error(e);setErrT(true);}finally{setLoadT(false);} },[]);
+  const fetchO=useCallback(async()=>{ setLoadO(true); try{ const r=await fetch('/api/work-orders?limit=200'); if(!r.ok) throw new Error('HTTP '+r.status); const d=await r.json(); setWorkOrders(d.workOrders??[]); setErrO(false); }catch(e){console.error(e);setErrO(true);}finally{setLoadO(false);} },[]);
   useEffect(()=>{ fetchT(); fetchO(); },[fetchT,fetchO]);
 
   useEffect(()=>{
@@ -149,16 +155,23 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
       setShowOM(false);fetchO();
     }finally{setSaving(false);}
   }
-  async function delO(id:number,num:string){ if(!confirm(`Eliminar orden ${num}?`))return; await fetch(`/api/work-orders/${id}`,{method:'DELETE'}); fetchO(); }
-  async function chgStatus(id:number,status:string,o:WorkOrder){ await fetch(`/api/work-orders/${id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...o,status})}); fetchO(); }
+  // Ejecuta un cambio en una orden y avisa si no quedo guardado.
+  async function cambiarOrden(id:number,opciones:RequestInit,queja:string){
+    try{ const r=await fetch(`/api/work-orders/${id}`,opciones); if(!r.ok){ const e=await r.json().catch(()=>null); alert(queja+(e?.error?' '+e.error:'')); } }
+    catch{ alert(queja+' No hay conexión.'); }
+    fetchO();
+  }
+  const conJson=(body:unknown):RequestInit=>({method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  async function delO(id:number,num:string){ if(!confirm(`¿Eliminar la orden ${num}? No se puede deshacer.`))return; await cambiarOrden(id,{method:'DELETE'},'La orden no se eliminó.'); }
+  async function chgStatus(id:number,status:string,o:WorkOrder){ await cambiarOrden(id,conJson({...o,status}),'El estado no cambió.'); }
 
-  async function waC(o:WorkOrder){ const t=tCfg(o.task_type); const msg=[`MEDIFIBRA S.A.S - Agendamiento de Visita Tecnica`,`Orden: ${o.order_number}`,``,`Estimado(a) ${o.client_name},`,``,`Le informamos que hemos programado una visita tecnica:`,`Servicio: ${t?.label??o.task_type}`,`Fecha: ${o.scheduled_date||'Por definir'}${o.scheduled_time?' a las '+o.scheduled_time+' hrs':''}`,`Tecnicos asignados: ${o.technician_name}${o.notes&&o.notes.includes('Tecnicos adicionales:')?', '+o.notes.split('Tecnicos adicionales:')[1].split('|')[0].trim():''}`,``,`Direccion registrada: ${o.client_address??''}`,``,`Para dudas comuniquese al 333 728 8745`,``,`Ver detalle de su orden en:`,`https://medifibra-filc.vercel.app/orden-publica/${o.id}`,``,`Medifibra S.A.S - "Conectate con velocidad real"`].join('\n'); window.open(`https://wa.me/57${o.client_phone}?text=${encodeURIComponent(msg)}`,'_blank'); await fetch(`/api/work-orders/${o.id}`,{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({...o,whatsapp_client_sent:1})}); fetchO(); }
+  async function waC(o:WorkOrder){ const t=tCfg(o.task_type); const msg=[`MEDIFIBRA S.A.S - Agendamiento de Visita Tecnica`,`Orden: ${o.order_number}`,``,`Estimado(a) ${o.client_name},`,``,`Le informamos que hemos programado una visita tecnica:`,`Servicio: ${t?.label??o.task_type}`,`Fecha: ${o.scheduled_date||'Por definir'}${o.scheduled_time?' a las '+o.scheduled_time+' hrs':''}`,`Tecnicos asignados: ${o.technician_name}${o.notes&&o.notes.includes('Tecnicos adicionales:')?', '+o.notes.split('Tecnicos adicionales:')[1].split('|')[0].trim():''}`,``,`Direccion registrada: ${o.client_address??''}`,``,`Para dudas comuniquese al 333 728 8745`,``,`Ver detalle de su orden en:`,`https://medifibra-filc.vercel.app/orden-publica/${o.id}`,``,`Medifibra S.A.S - "Conectate con velocidad real"`].join('\n'); window.open(`https://wa.me/57${o.client_phone}?text=${encodeURIComponent(msg)}`,'_blank'); await cambiarOrden(o.id,conJson({...o,whatsapp_client_sent:1}),'No se registró el envío.'); }
 
   const filtered=workOrders.filter(o=>oTab==='all'||o.status===oTab);
   const stats={ total:workOrders.length, pending:workOrders.filter(o=>o.status==='pending').length, in_progress:workOrders.filter(o=>o.status==='in_progress').length, completed:workOrders.filter(o=>o.status==='completed').length };
 
   const Btn=({onClick,title,color,bg,children}:{onClick:()=>void;title:string;color:string;bg:string;children:React.ReactNode})=>(
-    <button onClick={onClick} title={title} style={{ background:'transparent', color, border:'none', width:28, height:28, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0, padding:0 }}>{children}</button>
+    <button onClick={onClick} title={title} aria-label={title} style={{ background:'transparent', color, border:'none', width:40, height:40, borderRadius:8, cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0, padding:0 }}>{children}</button>
   );
 
   return (
@@ -168,78 +181,78 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
       <div style={{ marginBottom:40 }}>
         <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:20, flexWrap:'wrap', gap:12 }}>
           <div>
-            <h2 style={{ color:TEXT, fontWeight:800, fontSize:22, margin:0 }}>Personal Técnico</h2>
+            <h2 style={{ color:TEXT, fontWeight:700, fontSize:24, margin:0, letterSpacing:'-0.01em' }}>Personal Técnico</h2>
             <p style={{ color:MUTED, fontSize:14, margin:'4px 0 0' }}>{technicians.length} técnico{technicians.length!==1?'s':''} registrado{technicians.length!==1?'s':''}</p>
           </div>
-          <button onClick={openNT} style={{ background:ACCENT, color:'#fff', border:'none', borderRadius:8, padding:'9px 18px', cursor:'pointer', fontWeight:700, fontSize:14, display:'flex', alignItems:'center', gap:6 }}>
+          <button onClick={openNT} style={{ background:ACCENT, color:'#fff', border:'none', borderRadius:8, padding:'0 18px', height:44, cursor:'pointer', fontWeight:700, fontSize:14, display:'flex', alignItems:'center', gap:6 }}>
             <Plus size={15}/> Nuevo Técnico
           </button>
         </div>
 
         {loadT
           ? <div style={{ color:MUTED, textAlign:'center', padding:40 }}>Cargando...</div>
+          : errT
+            ? <div role="alert" style={{ background:CARD, borderRadius:12, padding:32, textAlign:'center', border:`1px solid ${BORDER}`, color:'var(--c-er)', fontWeight:600 }}>No se pudieron cargar los técnicos.<div><button type="button" onClick={fetchT} style={{ marginTop:12, height:44, padding:'0 16px', borderRadius:8, border:`1px solid ${BORDER}`, background:CARD2, color:TEXT, fontWeight:600, cursor:'pointer' }}>Reintentar</button></div></div>
           : technicians.length===0
             ? <div style={{ background:CARD, borderRadius:12, padding:48, textAlign:'center', border:`1px solid ${BORDER}` }}>
                 <Calendar size={32} color={MUTED} style={{ marginBottom:12 }}/>
                 <div style={{ color:MUTED, fontSize:15 }}>No hay técnicos registrados.</div>
               </div>
-            : <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(260px,1fr))', gap:20 }}>
+            : <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(min(100%,320px),1fr))', gap:16 }}>
               {technicians.map(t=>{
                 const activeOrders = workOrders.filter(o=>o.technician_id===t.id&&o.status!=='completed'&&o.status!=='cancelled').length;
                 return (
                   <div key={t.id} style={{ background:CARD, borderRadius:16, border:`1px solid ${BORDER}`, overflow:'hidden', boxShadow:'0 2px 12px rgba(0,0,0,0.12)', display:'flex', flexDirection:'column' }}>
-                    {/* Barra superior accent */}
-                    <div style={{ height:4, background:'rgb(79,110,247)', flexShrink:0 }}/>
                     {/* Zona foto */}
-                    <div style={{ background:CARD2, display:'flex', alignItems:'center', justifyContent:'center', padding:'28px 20px 20px', borderBottom:`1px solid ${BORDER}` }}>
-                      <div style={{ width:160, height:190, borderRadius:12, background:CARD, border:`2px solid ${BORDER}`, overflow:'hidden', display:'flex', alignItems:'center', justifyContent:'center', fontSize:56, color:MUTED, fontWeight:800, boxShadow:'0 4px 16px rgba(0,0,0,0.18)' }}>
+                    <div style={{ background:CARD2, display:'flex', alignItems:'center', padding:'16px 18px', gap:14, borderBottom:`1px solid ${BORDER}` }}>
+                      <div style={{ width:76, height:88, flexShrink:0, borderRadius:10, background:CARD, border:`1px solid ${BORDER}`, overflow:'hidden', display:'flex', alignItems:'center', justifyContent:'center', fontSize:32, color:MUTED, fontWeight:700 }}>
                         {t.photo_url
                           ? <img src={`/api/img-proxy?url=${encodeURIComponent(t.photo_url)}`} alt={t.name} style={{ width:'100%', height:'100%', objectFit:'cover', objectPosition:'top center' }} onError={e=>{(e.target as HTMLImageElement).style.display='none';}}/>
                           : <span style={{ userSelect:'none' }}>{t.name.charAt(0).toUpperCase()}</span>}
                       </div>
-                    </div>
-                    {/* Info */}
-                    <div style={{ padding:'16px 18px', display:'flex', flexDirection:'column', gap:10, flex:1 }}>
+                      <div style={{ minWidth:0, display:'grid', gap:8 }}>
                       {/* Nombre */}
                       <div style={{ fontWeight:800, fontSize:17, color:TEXT, lineHeight:1.25, wordBreak:'break-word' }}>{t.name}</div>
                       {/* Badges */}
                       <div style={{ display:'flex', gap:6, flexWrap:'wrap' }}>
-                        <span style={{ background:'rgb(79,110,247,0.15)', color:'rgb(79,110,247)', border:'1px solid rgba(79,110,247,0.35)', borderRadius:4, padding:'2px 10px', fontSize:12, fontWeight:700 }}>{t.role}</span>
-                        <span style={{ background:t.status==='active'?'#052e16':'#1e293b', color:t.status==='active'?'#4ade80':'#94a3b8', border:`1px solid ${t.status==='active'?'#166534':'#334155'}`, borderRadius:20, padding:'2px 10px', fontSize:11, fontWeight:700 }}>
+                        <span style={{ background:'var(--c-ps)', color:'var(--c-pt)', borderRadius:4, padding:'2px 10px', fontSize:12, fontWeight:700 }}>{t.role}</span>
+                        <span style={{ background:t.status==='active'?'var(--c-oks)':CARD, color:t.status==='active'?'var(--c-ok)':MUTED, borderRadius:20, padding:'2px 10px', fontSize:11, fontWeight:700 }}>
                           {t.status==='active'?'Activo':'Inactivo'}
                         </span>
                       </div>
-                      {/* Separador */}
-                      <div style={{ height:1, background:BORDER }}/>
+                      </div>
+                    </div>
+                    {/* Info */}
+                    <div style={{ padding:'16px 18px', display:'flex', flexDirection:'column', gap:10, flex:1 }}>
                       {/* Datos */}
                       <div style={{ display:'flex', flexDirection:'column', gap:7 }}>
                         {t.cedula && (
                           <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-                            <span style={{ fontSize:11, fontWeight:700, color:MUTED, textTransform:'uppercase', letterSpacing:0.5, minWidth:52, flexShrink:0 }}>C.C.</span>
+                            <span style={{ fontSize:13, fontWeight:500, color:MUTED, minWidth:58, flexShrink:0 }}>C.C.</span>
                             <span style={{ fontSize:14, color:TEXT, fontWeight:600 }}>{t.cedula}</span>
                           </div>
                         )}
                         {t.cellphone && (
                           <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-                            <span style={{ fontSize:11, fontWeight:700, color:MUTED, textTransform:'uppercase', letterSpacing:0.5, minWidth:52, flexShrink:0 }}>Celular</span>
+                            <span style={{ fontSize:13, fontWeight:500, color:MUTED, minWidth:58, flexShrink:0 }}>Celular</span>
                             <span style={{ fontSize:14, color:TEXT, display:'flex', alignItems:'center', gap:5 }}><Phone size={12} color={MUTED}/>{t.cellphone}</span>
                           </div>
                         )}
                         {t.specialty && (
                           <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-                            <span style={{ fontSize:11, fontWeight:700, color:MUTED, textTransform:'uppercase', letterSpacing:0.5, minWidth:52, flexShrink:0 }}>Espec.</span>
+                            <span style={{ fontSize:13, fontWeight:500, color:MUTED, minWidth:58, flexShrink:0 }}>Espec.</span>
                             <span style={{ fontSize:13, color:MUTED, fontStyle:'italic' }}>{t.specialty}</span>
                           </div>
                         )}
                         {t.email && (
                           <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-                            <span style={{ fontSize:11, fontWeight:700, color:MUTED, textTransform:'uppercase', letterSpacing:0.5, minWidth:52, flexShrink:0 }}>Email</span>
+                            <span style={{ fontSize:13, fontWeight:500, color:MUTED, minWidth:58, flexShrink:0 }}>Email</span>
                             <span style={{ fontSize:12, color:MUTED, wordBreak:'break-all' }}>{t.email}</span>
                           </div>
                         )}
                         {t.notes && (
                           <div style={{ display:'flex', alignItems:'flex-start', gap:8 }}>
-                            <span style={{ fontSize:11, fontWeight:700, color:MUTED, textTransform:'uppercase', letterSpacing:0.5, minWidth:52, flexShrink:0, paddingTop:2 }}>Notas</span>
+                            <span style={{ fontSize:13, fontWeight:500, color:MUTED, minWidth:58, flexShrink:0, paddingTop:2 }}>Notas</span>
                             <span style={{ fontSize:12, color:MUTED, lineHeight:1.5 }}>{t.notes}</span>
                           </div>
                         )}
@@ -259,7 +272,7 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
                           <span style={{ color:MUTED, fontSize:13 }}>{activeOrders} orden{activeOrders!==1?'es':''} activa{activeOrders!==1?'s':''}</span>
                         </div>
                         <div style={{ display:'flex', gap:6 }}>
-                          <Btn onClick={()=>openET(t)} title="Editar" color="#6b7280" bg="transparent"><Pencil size={13}/></Btn>
+                          <Btn onClick={()=>openET(t)} title="Editar" color="var(--c-m)" bg="transparent"><Pencil size={13}/></Btn>
                           <Btn onClick={()=>delT(t.id,t.name)} title="Eliminar" color="#ef4444" bg="transparent"><Trash2 size={13}/></Btn>
                         </div>
                       </div>
@@ -275,10 +288,10 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
       <div>
         <div style={{ display:'flex', justifyContent:'space-between', alignItems:'center', marginBottom:16, flexWrap:'wrap', gap:12 }}>
           <div>
-            <h2 style={{ color:TEXT, fontWeight:800, fontSize:22, margin:0 }}>Órdenes de Servicio</h2>
+            <h2 style={{ color:TEXT, fontWeight:700, fontSize:24, margin:0, letterSpacing:'-0.01em' }}>Órdenes de Servicio</h2>
             <p style={{ color:MUTED, fontSize:14, margin:'4px 0 0' }}>Asignación y seguimiento de tareas</p>
           </div>
-          <button onClick={openNO} style={{ background:'#16a34a', color:'#fff', border:'none', borderRadius:8, padding:'9px 18px', cursor:'pointer', fontWeight:700, fontSize:14, display:'flex', alignItems:'center', gap:6 }}>
+          <button onClick={openNO} style={{ background:ACCENT, color:'#fff', border:'none', borderRadius:8, padding:'0 18px', height:44, cursor:'pointer', fontWeight:700, fontSize:14, display:'flex', alignItems:'center', gap:6 }}>
             <Plus size={15}/> Nueva Orden
           </button>
         </div>
@@ -287,12 +300,12 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
         <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fit,minmax(120px,1fr))', gap:12, marginBottom:18 }}>
           {[
             {label:'Total',       value:stats.total,       color:TEXT,       border:'#E2E8F0'},
-            {label:'Pendientes',  value:stats.pending,     color:'#D97706',  border:'#FDE68A'},
-            {label:'En proceso',  value:stats.in_progress, color:'#2563EB',  border:'#BFDBFE'},
-            {label:'Completadas', value:stats.completed,   color:'#16a34a',  border:'#BBF7D0'},
+            {label:'Pendientes',  value:stats.pending,     color:'var(--c-av)',  border:'#FDE68A'},
+            {label:'En proceso',  value:stats.in_progress, color:'var(--c-pt)',  border:''},
+            {label:'Completadas', value:stats.completed,   color:'var(--c-ok)',  border:'#BBF7D0'},
           ].map(s=>(
             <div key={s.label} style={{ background:CARD, border:`1px solid ${BORDER}`, borderRadius:10, padding:'16px 14px', textAlign:'center', boxShadow:'0 1px 3px rgba(0,0,0,0.04)' }}>
-              <div style={{ fontSize:32, fontWeight:900, color:s.color, lineHeight:1 }}>{s.value}</div>
+              <div style={{ fontSize:30, fontWeight:700, color:s.color, lineHeight:1 }}>{s.value}</div>
               <div style={{ fontSize:13, color:MUTED, marginTop:6, fontWeight:500 }}>{s.label}</div>
             </div>
           ))}
@@ -311,6 +324,8 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
         {/* Table */}
         {loadO
           ? <div style={{ color:MUTED, textAlign:'center', padding:40 }}>Cargando...</div>
+          : errO
+            ? <div role="alert" style={{ background:CARD, borderRadius:12, padding:32, textAlign:'center', border:`1px solid ${BORDER}`, color:'var(--c-er)', fontWeight:600 }}>No se pudieron cargar las órdenes. Use Actualizar para intentar de nuevo.</div>
           : filtered.length===0
             ? <div style={{ background:CARD, borderRadius:12, padding:48, textAlign:'center', border:`1px solid ${BORDER}` }}>
                 <Calendar size={32} color={MUTED} style={{ marginBottom:12 }}/>
@@ -322,7 +337,7 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
                     <thead>
                       <tr style={{ borderBottom:`1px solid ${BORDER}`, background:CARD2 }}>
                         {['Orden','Tipo de Tarea','Técnico','Cliente','Fecha / Hora','Estado','Acciones'].map(h=>(
-                          <th key={h} style={{ padding:'12px 16px', textAlign:'left', color:MUTED, fontWeight:700, fontSize:11, textTransform:'uppercase', letterSpacing:0.6, whiteSpace:'nowrap' }}>{h}</th>
+                          <th key={h} style={{ padding:'12px 16px', textAlign:'left', color:MUTED, fontWeight:700, fontSize:13, whiteSpace:'nowrap' }}>{h}</th>
                         ))}
                       </tr>
                     </thead>
@@ -332,11 +347,11 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
                         return (
                           <tr key={o.id} style={{ borderBottom:idx<filtered.length-1?`1px solid ${BORDER}`:'none' }}>
                             <td style={{ padding:'14px 16px', whiteSpace:'nowrap' }}>
-                              <div style={{ color:ACCENT, fontWeight:800, fontSize:13, fontFamily:'monospace', marginBottom:5 }}>{o.order_number}</div>
-                              {pc && <span style={{ background:pc.color+'18', color:pc.color, border:`1px solid ${pc.color}33`, borderRadius:4, padding:'2px 8px', fontSize:12, fontWeight:700 }}>{pc.label}</span>}
+                              <div style={{ color:'var(--c-pt)', fontWeight:700, fontSize:14, marginBottom:5 }}>{o.order_number}</div>
+                              {pc && <span style={{ background:pc.color+'18', color:tinta(pc.color), border:`1px solid ${pc.color}33`, borderRadius:4, padding:'2px 8px', fontSize:12, fontWeight:700 }}>{pc.label}</span>}
                             </td>
                             <td style={{ padding:'14px 16px' }}>
-                              {tc ? <span style={{ background:tc.color+'18', color:tc.color, border:`1px solid ${tc.color}33`, borderRadius:4, padding:'3px 10px', fontSize:13, fontWeight:700, whiteSpace:'nowrap' }}>{tc.label}</span> : <span style={{ color:MUTED }}>—</span>}
+                              {tc ? <span style={{ background:tc.color+'18', color:tinta(tc.color), border:`1px solid ${tc.color}33`, borderRadius:4, padding:'3px 10px', fontSize:13, fontWeight:700, whiteSpace:'nowrap' }}>{tc.label}</span> : <span style={{ color:MUTED }}>—</span>}
                             </td>
                             <td style={{ padding:'14px 16px' }}>
                               <div style={{ color:TEXT, fontWeight:600, fontSize:14 }}>{o.technician_name??'—'}</div>
@@ -345,7 +360,7 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
                             <td style={{ padding:'14px 16px' }}>
                               <div style={{ color:TEXT, fontWeight:600, fontSize:14 }}>{o.client_name??'—'}</div>
                               <div style={{ color:MUTED, fontSize:12, maxWidth:180, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', marginTop:2 }}>{o.client_address}</div>
-                              {o.client_status && <span style={{ background:o.client_status==='active'?'#F0FDF4':'#FEF2F2', color:o.client_status==='active'?'#16a34a':'#DC2626', fontSize:11, fontWeight:700, borderRadius:10, padding:'1px 7px', marginTop:4, display:'inline-block' }}>{o.client_status==='active'?'Activo':'Inactivo'}</span>}
+                              {o.client_status && <span style={{ background:o.client_status==='active'?'var(--c-oks)':'var(--c-ers)', color:o.client_status==='active'?'var(--c-ok)':'var(--c-er)', fontSize:11, fontWeight:700, borderRadius:10, padding:'1px 7px', marginTop:4, display:'inline-block' }}>{o.client_status==='active'?'Activo':'Inactivo'}</span>}
                             </td>
                             <td style={{ padding:'14px 16px', whiteSpace:'nowrap' }}>
                               <div style={{ color:TEXT, fontSize:14, fontWeight:500 }}>{o.scheduled_date||<span style={{ color:MUTED }}>Sin fecha</span>}</div>
@@ -353,7 +368,7 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
                             </td>
                             <td style={{ padding:'14px 16px' }}>
                               <div style={{ position:'relative', display:'inline-block' }}>
-                                {sc && <span style={{ background:sc.color+'18', color:sc.color, border:`1px solid ${sc.color}33`, borderRadius:6, padding:'4px 10px', fontSize:13, fontWeight:700, whiteSpace:'nowrap' }}>{sc.label}</span>}
+                                {sc && <span style={{ background:sc.color+'18', color:tinta(sc.color), border:`1px solid ${sc.color}33`, borderRadius:6, padding:'4px 10px', fontSize:13, fontWeight:700, whiteSpace:'nowrap' }}>{sc.label}</span>}
                                 <select value={o.status} onChange={e=>chgStatus(o.id,e.target.value,o)} style={{ position:'absolute', inset:0, opacity:0, cursor:'pointer', width:'100%', height:'100%' }}>
                                   {ORDER_STATUSES.map(s=><option key={s.value} value={s.value}>{s.label}</option>)}
                                 </select>
@@ -361,9 +376,9 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
                             </td>
                             <td style={{ padding:'14px 16px' }}>
                               <div style={{ display:'flex', gap:5, alignItems:'center', flexWrap:'nowrap' }}>
-                                <Btn onClick={()=>setViewOrder(o)} title="Ver detalle" color="#6b7280" bg="transparent"><Eye size={14}/></Btn>
-                                <Btn onClick={()=>waC(o)} title={`WhatsApp Cliente${o.whatsapp_client_sent?' ✓':''}`} color="#6b7280" bg="transparent"><MessageCircle size={13}/></Btn>
-                                <Btn onClick={()=>openEO(o)} title="Editar" color={ACCENT} bg={ACCENT+'15'}><Pencil size={13}/></Btn>
+                                <Btn onClick={()=>setViewOrder(o)} title="Ver detalle" color="var(--c-m)" bg="transparent"><Eye size={14}/></Btn>
+                                <Btn onClick={()=>waC(o)} title={`WhatsApp Cliente${o.whatsapp_client_sent?' (enviado)':''}`} color="var(--c-m)" bg="transparent"><MessageCircle size={13}/></Btn>
+                                <Btn onClick={()=>openEO(o)} title="Editar" color="var(--c-pt)" bg={'transparent'}><Pencil size={13}/></Btn>
                                 <Btn onClick={()=>delO(o.id,o.order_number)} title="Eliminar" color="#DC2626" bg="#FEF2F2"><Trash2 size={13}/></Btn>
                               </div>
                             </td>
@@ -386,7 +401,7 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
                 <h3 style={{ color:TEXT, margin:0, fontSize:17, fontWeight:800 }}>{editT?'Editar Técnico':'Nuevo Técnico'}</h3>
                 <p style={{ color:MUTED, margin:'3px 0 0', fontSize:13 }}>Completa la información del técnico</p>
               </div>
-              <button onClick={()=>setShowTM(false)} style={{ background:CARD2, border:`1px solid ${BORDER}`, borderRadius:8, color:MUTED, cursor:'pointer', width:32, height:32, display:'flex', alignItems:'center', justifyContent:'center' }}><X size={16}/></button>
+              <button onClick={()=>setShowTM(false)} style={{ background:CARD2, border:`1px solid ${BORDER}`, borderRadius:8, color:MUTED, cursor:'pointer', width:44, height:44, display:'flex', alignItems:'center', justifyContent:'center' }}><X size={16}/></button>
             </div>
             <div style={{ padding:'20px 24px', display:'flex', flexDirection:'column', gap:14 }}>
               {tForm.photo_url && <div style={{ textAlign:'center' }}><img src={`/api/img-proxy?url=${encodeURIComponent(tForm.photo_url)}`} alt="Preview" style={{ width:72, height:72, borderRadius:10, objectFit:'cover', border:`2px solid ${ACCENT}` }}/></div>}
@@ -428,7 +443,7 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
                 <h3 style={{ color:TEXT, margin:0, fontSize:17, fontWeight:800 }}>{editO?`Editar ${editO.order_number}`:'Nueva Orden de Servicio'}</h3>
                 <p style={{ color:MUTED, margin:'3px 0 0', fontSize:13 }}>Asigna tarea a un técnico</p>
               </div>
-              <button onClick={()=>setShowOM(false)} style={{ background:CARD2, border:`1px solid ${BORDER}`, borderRadius:8, color:MUTED, cursor:'pointer', width:32, height:32, display:'flex', alignItems:'center', justifyContent:'center' }}><X size={16}/></button>
+              <button onClick={()=>setShowOM(false)} style={{ background:CARD2, border:`1px solid ${BORDER}`, borderRadius:8, color:MUTED, cursor:'pointer', width:44, height:44, display:'flex', alignItems:'center', justifyContent:'center' }}><X size={16}/></button>
             </div>
             <div style={{ padding:'20px 24px', display:'flex', flexDirection:'column', gap:16 }}>
               <div>
@@ -556,13 +571,13 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
 
       {viewOrder && (
         <div onClick={()=>setViewOrder(null)} style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.7)', display:'flex', alignItems:'center', justifyContent:'center', zIndex:2000, padding:16 }}>
-          <div onClick={e=>e.stopPropagation()} style={{ background:'#111827', border:'1px solid #374151', borderRadius:16, width:'100%', maxWidth:560, maxHeight:'90vh', overflowY:'auto', boxShadow:'0 24px 64px rgba(0,0,0,0.4)' }}>
-            <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'18px 20px', borderBottom:'1px solid #374151' }}>
+          <div onClick={e=>e.stopPropagation()} style={{ background:'var(--c-s2)', border:'1px solid var(--c-b)', borderRadius:16, width:'100%', maxWidth:560, maxHeight:'90vh', overflowY:'auto', boxShadow:'0 24px 64px rgba(0,0,0,0.4)' }}>
+            <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', padding:'18px 20px', borderBottom:'1px solid var(--c-b)' }}>
               <div>
                 <div style={{ color:'#3b82f6', fontWeight:800, fontSize:15, fontFamily:'monospace' }}>{viewOrder.order_number}</div>
-                <div style={{ color:'#9ca3af', fontSize:12, marginTop:2 }}>Detalle de la orden</div>
+                <div style={{ color:'var(--c-m)', fontSize:12, marginTop:2 }}>Detalle de la orden</div>
               </div>
-              <button onClick={()=>setViewOrder(null)} style={{ background:'#1f2937', border:'1px solid #374151', borderRadius:8, color:'#9ca3af', cursor:'pointer', width:32, height:32, display:'flex', alignItems:'center', justifyContent:'center' }}><X size={16}/></button>
+              <button onClick={()=>setViewOrder(null)} style={{ background:'var(--c-s)', border:'1px solid var(--c-b)', borderRadius:8, color:'var(--c-m)', cursor:'pointer', width:32, height:32, display:'flex', alignItems:'center', justifyContent:'center' }}><X size={16}/></button>
             </div>
             <div style={{ padding:'20px' }}>
               <div style={{ display:'flex', gap:8, marginBottom:16, flexWrap:'wrap' }}>
@@ -570,24 +585,24 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
                 {(()=>{ const p=pCfg(viewOrder.priority); return p ? <span style={{ background:p.color+'22', color:p.color, border:'1px solid '+p.color+'44', borderRadius:6, padding:'4px 12px', fontSize:13, fontWeight:700 }}>{p.label}</span> : null; })()}
                 {(()=>{ const t=tCfg(viewOrder.task_type); return t ? <span style={{ background:t.color+'22', color:t.color, border:'1px solid '+t.color+'44', borderRadius:6, padding:'4px 12px', fontSize:13, fontWeight:700 }}>{t.label}</span> : null; })()}
               </div>
-              <div style={{ background:'#1f2937', borderRadius:10, padding:'14px 16px', marginBottom:12, border:'1px solid #374151' }}>
-                <div style={{ color:'#9ca3af', fontSize:11, fontWeight:700, textTransform:'uppercase', letterSpacing:1, marginBottom:8 }}>Tecnico</div>
-                <div style={{ color:'#f9fafb', fontWeight:700, fontSize:15 }}>{viewOrder.technician_name ?? '—'}</div>
-                {viewOrder.technician_role && <div style={{ color:'#9ca3af', fontSize:13, marginTop:2 }}>{viewOrder.technician_role}</div>}
+              <div style={{ background:'var(--c-s)', borderRadius:10, padding:'14px 16px', marginBottom:12, border:'1px solid var(--c-b)' }}>
+                <div style={{ color:'var(--c-m)', fontSize:11, fontWeight:700, textTransform:'uppercase', letterSpacing:1, marginBottom:8 }}>Tecnico</div>
+                <div style={{ color:'var(--c-t)', fontWeight:700, fontSize:15 }}>{viewOrder.technician_name ?? '—'}</div>
+                {viewOrder.technician_role && <div style={{ color:'var(--c-m)', fontSize:13, marginTop:2 }}>{viewOrder.technician_role}</div>}
                 {viewOrder.technician_phone && <div style={{ color:'#6b7280', fontSize:13, marginTop:4 }}>{viewOrder.technician_phone}</div>}
               </div>
-              <div style={{ background:'#1f2937', borderRadius:10, padding:'14px 16px', marginBottom:12, border:'1px solid #374151' }}>
-                <div style={{ color:'#9ca3af', fontSize:11, fontWeight:700, textTransform:'uppercase', letterSpacing:1, marginBottom:8 }}>Cliente</div>
-                <div style={{ color:'#f9fafb', fontWeight:700, fontSize:15 }}>{viewOrder.client_name ?? '—'}</div>
-                {viewOrder.client_address && <div style={{ color:'#9ca3af', fontSize:13, marginTop:4 }}>{viewOrder.client_address}{viewOrder.client_neighborhood ? ', '+viewOrder.client_neighborhood : ''}</div>}
+              <div style={{ background:'var(--c-s)', borderRadius:10, padding:'14px 16px', marginBottom:12, border:'1px solid var(--c-b)' }}>
+                <div style={{ color:'var(--c-m)', fontSize:11, fontWeight:700, textTransform:'uppercase', letterSpacing:1, marginBottom:8 }}>Cliente</div>
+                <div style={{ color:'var(--c-t)', fontWeight:700, fontSize:15 }}>{viewOrder.client_name ?? '—'}</div>
+                {viewOrder.client_address && <div style={{ color:'var(--c-m)', fontSize:13, marginTop:4 }}>{viewOrder.client_address}{viewOrder.client_neighborhood ? ', '+viewOrder.client_neighborhood : ''}</div>}
                 {viewOrder.client_punto_referencia && <div style={{ color:'#6b7280', fontSize:12, marginTop:3, fontStyle:'italic' }}>{viewOrder.client_punto_referencia}</div>}
                 {viewOrder.client_phone && <div style={{ color:'#6b7280', fontSize:13, marginTop:4 }}>{viewOrder.client_phone}</div>}
                 {viewOrder.client_plan && <div style={{ color:'#6b7280', fontSize:12, marginTop:3 }}>Plan: {viewOrder.client_plan}</div>}
               </div>
-              <div style={{ background:'#1f2937', borderRadius:10, padding:'14px 16px', marginBottom:12, border:'1px solid #374151' }}>
-                <div style={{ color:'#9ca3af', fontSize:11, fontWeight:700, textTransform:'uppercase', letterSpacing:1, marginBottom:8 }}>Tarea</div>
-                {viewOrder.task_description && <div style={{ color:'#f9fafb', fontSize:14, lineHeight:1.5 }}>{viewOrder.task_description}</div>}
-                {viewOrder.scheduled_date && <div style={{ color:'#9ca3af', fontSize:13, marginTop:8 }}>Fecha: {viewOrder.scheduled_date}{viewOrder.scheduled_time ? ' a las '+viewOrder.scheduled_time : ''}</div>}
+              <div style={{ background:'var(--c-s)', borderRadius:10, padding:'14px 16px', marginBottom:12, border:'1px solid var(--c-b)' }}>
+                <div style={{ color:'var(--c-m)', fontSize:11, fontWeight:700, textTransform:'uppercase', letterSpacing:1, marginBottom:8 }}>Tarea</div>
+                {viewOrder.task_description && <div style={{ color:'var(--c-t)', fontSize:14, lineHeight:1.5 }}>{viewOrder.task_description}</div>}
+                {viewOrder.scheduled_date && <div style={{ color:'var(--c-m)', fontSize:13, marginTop:8 }}>Fecha: {viewOrder.scheduled_date}{viewOrder.scheduled_time ? ' a las '+viewOrder.scheduled_time : ''}</div>}
                 {viewOrder.notes && <div style={{ background:'#92400e22', border:'1px solid #92400e44', borderRadius:6, padding:'8px 12px', marginTop:10, color:'#fbbf24', fontSize:13 }}>{viewOrder.notes}</div>}
               </div>
               {viewOrder.tech_resultado && (()=>{
@@ -596,12 +611,12 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
                   COMPLETADA_DETALLES: { label:'Orden completada con detalles',  color:'#f59e0b' },
                   NO_REALIZADA:        { label:'Orden no realizada por novedad', color:'#f87171' },
                 }
-                const r = RES_CFG[viewOrder.tech_resultado] ?? { label: viewOrder.tech_resultado, color:'#9ca3af' }
+                const r = RES_CFG[viewOrder.tech_resultado] ?? { label: viewOrder.tech_resultado, color:'var(--c-m)' }
                 return (
                   <div style={{ background:r.color+'18', borderRadius:10, padding:'10px 16px', marginBottom:12, border:'1px solid '+r.color+'44', display:'flex', alignItems:'center', gap:10 }}>
                     <div style={{ width:8, height:8, borderRadius:'50%', background:r.color, flexShrink:0 }}/>
                     <div>
-                      <div style={{ color:'#9ca3af', fontSize:11, fontWeight:700, textTransform:'uppercase', letterSpacing:1 }}>Resultado del tecnico</div>
+                      <div style={{ color:'var(--c-m)', fontSize:11, fontWeight:700, textTransform:'uppercase', letterSpacing:1 }}>Resultado del tecnico</div>
                       <div style={{ color:r.color, fontSize:14, fontWeight:700, marginTop:2 }}>{r.label}</div>
                     </div>
                   </div>
@@ -610,8 +625,8 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
               {(viewOrder.completion_notes || viewOrder.duration_minutes) && (
                 <div style={{ background:'#064e3b22', borderRadius:10, padding:'14px 16px', marginBottom:12, border:'1px solid #10b98144' }}>
                   <div style={{ color:'#10b981', fontSize:11, fontWeight:700, textTransform:'uppercase', letterSpacing:1, marginBottom:8 }}>Trabajo realizado</div>
-                  {viewOrder.completion_notes && <div style={{ color:'#f9fafb', fontSize:14, lineHeight:1.5 }}>{viewOrder.completion_notes}</div>}
-                  {viewOrder.duration_minutes && <div style={{ color:'#9ca3af', fontSize:13, marginTop:6 }}>Duracion: {Math.floor(Number(viewOrder.duration_minutes)/60).toString().padStart(2,'0')}h {(Number(viewOrder.duration_minutes)%60).toString().padStart(2,'0')}m</div>}
+                  {viewOrder.completion_notes && <div style={{ color:'var(--c-t)', fontSize:14, lineHeight:1.5 }}>{viewOrder.completion_notes}</div>}
+                  {viewOrder.duration_minutes && <div style={{ color:'var(--c-m)', fontSize:13, marginTop:6 }}>Duracion: {Math.floor(Number(viewOrder.duration_minutes)/60).toString().padStart(2,'0')}h {(Number(viewOrder.duration_minutes)%60).toString().padStart(2,'0')}m</div>}
                 </div>
               )}
               {viewOrder.after_photos && viewOrder.after_photos !== '[]' && (()=>{
@@ -620,11 +635,11 @@ export default function TecnicosTab({ dark, BG, CARD, CARD2, BORDER, TEXT, MUTED
                   if (!photos.length) return null;
                   return (
                     <div style={{ marginBottom:12 }}>
-                      <div style={{ color:'#9ca3af', fontSize:11, fontWeight:700, textTransform:'uppercase', letterSpacing:1, marginBottom:10 }}>Evidencia fotografica</div>
+                      <div style={{ color:'var(--c-m)', fontSize:11, fontWeight:700, textTransform:'uppercase', letterSpacing:1, marginBottom:10 }}>Evidencia fotografica</div>
                       <div style={{ display:'grid', gridTemplateColumns:'repeat(auto-fill,minmax(140px,1fr))', gap:8 }}>
                         {photos.map((url:string, i:number) => (
                           <a key={i} href={url} target="_blank" rel="noreferrer">
-                            <img src={url} alt={"Evidencia "+(i+1)} style={{ width:'100%', aspectRatio:'1', objectFit:'cover', borderRadius:8, border:'1px solid #374151', cursor:'pointer' }} onError={e=>{(e.target as HTMLImageElement).style.display='none';}}/>
+                            <img src={url} alt={"Evidencia "+(i+1)} style={{ width:'100%', aspectRatio:'1', objectFit:'cover', borderRadius:8, border:'1px solid var(--c-b)', cursor:'pointer' }} onError={e=>{(e.target as HTMLImageElement).style.display='none';}}/>
                           </a>
                         ))}
                       </div>

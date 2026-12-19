@@ -7,8 +7,8 @@ import { MAX_BARRIO, MAX_NUMERO_CAJA, MAX_REFERENCIA, type Caja } from '@/lib/ca
 /** Colores de las pantallas de cajas. Azul y rojo salen del logo de MEDIFIBRA. */
 export function tema(dark: boolean): CSSProperties {
   const v = dark
-    ? { s: '#181818', s2: '#212121', b: '#333333', bi: '#6b7280', t: '#f1f5f9', m: '#a8b3c4', p: '#3f5fe0', pt: '#a3b4ff', ps: '#1d2547', ok: '#6ee7a0', oks: '#0c2717', av: '#fcd34d', avs: '#2b2008', er: '#fca5a5', ers: '#341314' }
-    : { s: '#ffffff', s2: '#f5f7fb', b: '#dfe4ee', bi: '#8290a6', t: '#0f172a', m: '#51607a', p: '#1b2a6b', pt: '#1b2a6b', ps: '#e9edfa', ok: '#15703a', oks: '#eafaf0', av: '#92400e', avs: '#fff7e0', er: '#b3231b', ers: '#fdeeed' }
+    ? { mf: '30%', mt: '25%', bg: '#0c101b', s: '#141a28', s2: '#1c2435', b: '#2b3549', bi: '#64728a', t: '#f1f5f9', m: '#a8b3c4', p: '#3f5fe0', pt: '#a3b4ff', ps: '#232c4d', ok: '#6ee7a0', oks: '#0c2717', av: '#fcd34d', avs: '#2b2008', er: '#fca5a5', ers: '#341314' }
+    : { mf: '12%', mt: '78%', bg: '#f3f5fa', s: '#ffffff', s2: '#f5f7fb', b: '#dfe4ee', bi: '#8290a6', t: '#0f172a', m: '#51607a', p: '#1b2a6b', pt: '#1b2a6b', ps: '#e9edfa', ok: '#15703a', oks: '#eafaf0', av: '#92400e', avs: '#fff7e0', er: '#b3231b', ers: '#fdeeed' }
   return { ...Object.fromEntries(Object.entries(v).map(([k, c]) => [`--c-${k}`, c])), color: 'var(--c-t)', colorScheme: dark ? 'dark' : 'light' } as CSSProperties
 }
 
@@ -24,7 +24,7 @@ export function Estado({ cls }: { cls: string }) {
   const c = getCC(cls)
   return (
     <span className="inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold"
-      style={{ backgroundColor: c.bg, color: c.text, borderColor: c.border }}>{c.label}</span>
+      style={{ backgroundColor: `color-mix(in srgb, ${c.border} var(--c-mf), var(--c-s))`, color: `color-mix(in srgb, ${c.border} var(--c-mt), var(--c-t))`, borderColor: `color-mix(in srgb, ${c.border} 45%, var(--c-s))` }}>{c.label}</span>
   )
 }
 

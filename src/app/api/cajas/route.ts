@@ -9,7 +9,7 @@ export async function GET() {
   const s = await exigirOficina()
   if ('rechazo' in s) return s.rechazo
   try {
-    return NextResponse.json({ cajas: await listarCajas(), maptiler: process.env.MAPTILER_KEY || null })
+    return NextResponse.json({ cajas: await listarCajas() })
   } catch (e) {
     return errorServidor(e, 'GET /api/cajas')
   }

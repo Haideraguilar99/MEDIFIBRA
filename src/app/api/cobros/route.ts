@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server'
+import { safeError } from '@/lib/errors'
 import { db } from '@/lib/db'
 export const dynamic = 'force-dynamic'
 
@@ -33,6 +34,6 @@ export async function GET() {
     `)
     return NextResponse.json({ clients: result.rows })
   } catch (e) {
-    return NextResponse.json({ error: String(e) }, { status: 500 })
+    return NextResponse.json({ error: safeError(e) }, { status: 500 })
   }
 }

@@ -18,7 +18,7 @@ type CobranzaClient = {
 }
 
 // Días reales de la BD — en orden numérico
-const DIAS = ['1', '5', '15', '20', '25', '30']
+const DIAS = ['1', '5', '12', '15', '20', '25', '30']
 
 const EMPRESA  = 'Medifibra S.A.S'
 const WA       = '333 728 8745'
@@ -105,20 +105,20 @@ function buildMensaje(c: CobranzaClient, linkFactura: string): string {
 // Badge de clasificación
 function ClaseBadge({ cls }: { cls: string }) {
   if (cls === 'SUSPENDIDO') return (
-    <span className='text-xs px-2 py-0.5 rounded-full font-semibold flex items-center gap-1'
-      style={{ backgroundColor: '#7f1d1d30', color: '#fca5a5', border: '1px solid #fca5a540' }}>
+    <span className='text-sm px-2 py-0.5 rounded-full font-semibold flex items-center gap-1'
+      style={{ backgroundColor: 'var(--c-ers)', color: 'var(--c-er)' }}>
       <AlertTriangle className='w-3 h-3' />Suspendido
     </span>
   )
   if (cls === 'SUSPENDIDO_TEMP') return (
-    <span className='text-xs px-2 py-0.5 rounded-full font-semibold flex items-center gap-1'
-      style={{ backgroundColor: '#f8717120', color: '#f87171', border: '1px solid #f8717140' }}>
+    <span className='text-sm px-2 py-0.5 rounded-full font-semibold flex items-center gap-1'
+      style={{ backgroundColor: 'var(--c-ers)', color: 'var(--c-er)' }}>
       <AlertTriangle className='w-3 h-3' />Suspendido Temp
     </span>
   )
   return (
-    <span className='text-xs px-2 py-0.5 rounded-full font-semibold flex items-center gap-1'
-      style={{ backgroundColor: '#fb923c20', color: '#fb923c', border: '1px solid #fb923c40' }}>
+    <span className='text-sm px-2 py-0.5 rounded-full font-semibold flex items-center gap-1'
+      style={{ backgroundColor: 'var(--c-avs)', color: 'var(--c-av)' }}>
       <Clock className='w-3 h-3' />Próximo a pagar
     </span>
   )
@@ -131,6 +131,8 @@ export default function CobranzasTab({
 }) {
   const [clients,   setClients]   = useState<CobranzaClient[]>([])
   const [loading,   setLoading]   = useState(true)
+  const [error,     setError]     = useState('')
+  const [copiado,   setCopiado]   = useState<number | null>(null)
   const [sending,   setSending]   = useState<number | null>(null)
   const [cobradoTs, setCobradoTs] = useState<Record<number, string>>({})
   const [enviadoTs, setEnviadoTs] = useState<Record<number, string>>({})
@@ -139,11 +141,13 @@ export default function CobranzasTab({
 
   const load = useCallback(async () => {
     setLoading(true)
+    setError('')
     try {
       const [rc, rf] = await Promise.all([
         fetch('/api/cobros'),
         fetch(`/api/facturas-pendientes?period=${getCurrentPeriod()}`),
       ])
+      if (!rc.ok || !rf.ok) throw new Error(`HTTP ${rc.status}/${rf.status}`)
       const dc = await rc.json()
       const df = await rf.json()
 
@@ -174,6 +178,7 @@ export default function CobranzasTab({
       setOpenDias(open)
     } catch (e) {
       console.error('[CobranzasTab] error cargando:', e)
+      setError('No se pudieron cargar las cobranzas. Revise la conexión e intente de nuevo.')
     } finally {
       setLoading(false)
     }
@@ -195,6 +200,7 @@ export default function CobranzasTab({
       if (!r.ok) { alert('Error al generar factura'); return null }
       return `https://medifibra-filc.vercel.app/factura/${c.id}`
     } catch {
+      alert('No hay conexión. La factura no se generó.')
       return null
     }
   }
@@ -238,6 +244,14 @@ export default function CobranzasTab({
     </div>
   )
 
+  // Un error nunca se muestra como "Todos al dia".
+  if (error) return (
+    <div role='alert' className='rounded-xl p-10 text-center' style={{ backgroundColor: CARD, border: `1px solid ${BORDER}` }}>
+      <p className='font-semibold' style={{ color: 'var(--c-er)' }}>{error}</p>
+      <button type='button' onClick={load} className='mt-4 h-11 cursor-pointer rounded-lg px-4 text-sm font-semibold' style={{ border: `1px solid ${BORDER}`, color: TEXT }}>Reintentar</button>
+    </div>
+  )
+
   // Totales para el header
   const totalClientes  = clients.length
   const totalSusp      = clients.filter(c => c.classification === 'SUSPENDIDO').length
@@ -249,29 +263,33 @@ export default function CobranzasTab({
     .sort((a, b) => parseInt(a) - parseInt(b))
 
   return (
-    <div className='space-y-4 max-w-5xl mx-auto'>
+    <div className='space-y-4'>
 
       {/* Header */}
       <div className='rounded-xl p-4' style={{ backgroundColor: CARD, border: `1px solid ${BORDER}` }}>
         <div className='flex items-center justify-between flex-wrap gap-3'>
           <div>
-            <h2 className='text-base font-bold' style={{ color: TEXT }}>Cobranzas</h2>
-            <p className='text-xs mt-0.5' style={{ color: MUTED }}>
-              Periodo {period} — clientes Próximos a pagar y Suspendidos temporalmente
+            <h2 className='text-2xl font-bold tracking-tight' style={{ color: TEXT }}>Cobranzas</h2>
+            <p className='text-sm mt-0.5' style={{ color: MUTED }}>
+              Periodo {period}. Próximos a pagar, suspendidos temporalmente y suspendidos.
             </p>
           </div>
           <div className='flex items-center gap-4 flex-wrap'>
             <div className='text-center'>
-              <div className='text-xl font-black' style={{ color: '#fb923c' }}>{totalProximo}</div>
-              <div className='text-xs' style={{ color: MUTED }}>Próximos</div>
+              <div className='text-xl font-bold' style={{ color: 'var(--c-av)' }}>{totalProximo}</div>
+              <div className='text-sm' style={{ color: MUTED }}>Próximos</div>
             </div>
             <div className='text-center'>
-              <div className='text-xl font-black' style={{ color: '#f87171' }}>{totalSuspTemp}</div>
-              <div className='text-xs' style={{ color: MUTED }}>Susp. Temp</div>
+              <div className='text-xl font-bold' style={{ color: 'var(--c-er)' }}>{totalSuspTemp}</div>
+              <div className='text-sm' style={{ color: MUTED }}>Susp. temporal</div>
             </div>
             <div className='text-center'>
-              <div className='text-2xl font-black' style={{ color: '#f87171' }}>{totalClientes}</div>
-              <div className='text-xs' style={{ color: MUTED }}>Total</div>
+              <div className='text-xl font-bold' style={{ color: 'var(--c-er)' }}>{totalSusp}</div>
+              <div className='text-sm' style={{ color: MUTED }}>Suspendidos</div>
+            </div>
+            <div className='text-center'>
+              <div className='text-xl font-bold' style={{ color: TEXT }}>{totalClientes}</div>
+              <div className='text-sm' style={{ color: MUTED }}>Total</div>
             </div>
           </div>
         </div>
@@ -287,7 +305,7 @@ export default function CobranzasTab({
 
         return (
           <div key={dia} className='rounded-xl overflow-hidden'
-            style={{ border: `1px solid ${nSusp > 0 ? '#fca5a560' : nSuspTemp > 0 ? '#f8717160' : '#4f6ef760'}` }}>
+            style={{ border: `1px solid ${nSusp > 0 || nSuspTemp > 0 ? 'var(--c-er)' : BORDER}` }}>
 
             {/* Cabecera de la pestaña */}
             <button
@@ -299,24 +317,24 @@ export default function CobranzasTab({
                 {isOpen
                   ? <ChevronDown  className='w-4 h-4' style={{ color: MUTED }} />
                   : <ChevronRight className='w-4 h-4' style={{ color: MUTED }} />}
-                <span className='font-bold text-sm' style={{ color: '#4f6ef7' }}>
+                <span className='font-bold text-sm' style={{ color: 'var(--c-pt)' }}>
                   Día {dia}
                 </span>
                 {nSusp > 0 && (
-                  <span className='text-xs px-2 py-0.5 rounded-full font-semibold'
-                    style={{ backgroundColor: '#7f1d1d30', color: '#fca5a5', border: '1px solid #fca5a540' }}>
+                  <span className='text-sm px-2 py-0.5 rounded-full font-semibold'
+                    style={{ backgroundColor: 'var(--c-ers)', color: 'var(--c-er)' }}>
                     {nSusp} suspendido{nSusp > 1 ? 's' : ''}
                   </span>
                 )}
                 {nSuspTemp > 0 && (
-                  <span className='text-xs px-2 py-0.5 rounded-full font-semibold'
-                    style={{ backgroundColor: '#f8717120', color: '#f87171', border: '1px solid #f8717140' }}>
+                  <span className='text-sm px-2 py-0.5 rounded-full font-semibold'
+                    style={{ backgroundColor: 'var(--c-ers)', color: 'var(--c-er)' }}>
                     {nSuspTemp} susp. temp
                   </span>
                 )}
                 {nProximo > 0 && (
-                  <span className='text-xs px-2 py-0.5 rounded-full font-semibold'
-                    style={{ backgroundColor: '#fb923c20', color: '#fb923c', border: '1px solid #fb923c40' }}>
+                  <span className='text-sm px-2 py-0.5 rounded-full font-semibold'
+                    style={{ backgroundColor: 'var(--c-avs)', color: 'var(--c-av)' }}>
                     {nProximo} próximo{nProximo > 1 ? 's' : ''}
                   </span>
                 )}
@@ -340,25 +358,25 @@ export default function CobranzasTab({
                       <div className='flex items-start justify-between gap-3 flex-wrap'>
 
                         {/* Info del cliente */}
-                        <div className='flex-1 min-w-0'>
+                        <div className='min-w-0 basis-full sm:flex-1 sm:basis-0'>
                           <div className='flex items-center gap-2 flex-wrap'>
                             <span className='font-semibold' style={{ color: TEXT }}>{c.name}</span>
                             <ClaseBadge cls={c.classification} />
                             {facturaEnviada && (
-                              <span className='text-xs px-1.5 py-0.5 rounded-full font-semibold flex items-center gap-1'
-                                style={{ backgroundColor: '#6ee7b715', color: '#6ee7b7', border: '1px solid #6ee7b740' }}>
+                              <span className='text-sm px-1.5 py-0.5 rounded-full font-semibold flex items-center gap-1'
+                                style={{ backgroundColor: 'var(--c-oks)', color: 'var(--c-ok)' }}>
                                 <CheckCircle className='w-3 h-3' />Factura enviada
                               </span>
                             )}
                           </div>
                           <div className='flex items-center gap-3 mt-0.5 flex-wrap'>
-                            <span className='flex items-center gap-1 text-xs' style={{ color: MUTED }}>
+                            <span className='flex items-center gap-1 text-sm' style={{ color: MUTED }}>
                               <Phone className='w-3 h-3' />{c.cellphone || '—'}
                             </span>
-                            <span className='text-xs font-medium' style={{ color: '#4f6ef7' }}>{c.plan}</span>
-                            <span className='text-xs font-bold' style={{ color: TEXT }}>{fmt(c.plan_value)}</span>
+                            <span className='text-sm font-medium' style={{ color: 'var(--c-pt)' }}>{c.plan}</span>
+                            <span className='text-sm font-bold' style={{ color: TEXT }}>{fmt(c.plan_value)}</span>
                             {c.incluye_tv > 0 && (
-                              <span className='text-xs' style={{ color: '#f59e0b' }}>
+                              <span className='text-sm' style={{ color: 'var(--c-av)' }}>
                                 + MediTV ({c.puntos_tv || 0} pts)
                               </span>
                             )}
@@ -368,15 +386,16 @@ export default function CobranzasTab({
                         {/* Acciones */}
                         <div className='flex items-center gap-2 flex-shrink-0 flex-wrap'>
                           {recentlySent && (
-                            <span className='text-xs px-2 py-0.5 rounded-full font-semibold'
-                              style={{ backgroundColor: '#25d36618', color: '#25d366', border: '1px solid #25d36640' }}>
-                              Enviado ✓
+                            <span className='text-sm px-2 py-0.5 rounded-full font-semibold'
+                              style={{ backgroundColor: 'var(--c-oks)', color: 'var(--c-ok)' }}>
+                              Enviado
                             </span>
                           )}
                           <button
                             onClick={() => {
                               const link = `https://medifibra-filc.vercel.app/factura/${c.id}`
                               const msg = buildMensaje(c, link)
+                              setCopiado(c.id); setTimeout(() => setCopiado(x => x === c.id ? null : x), 2500)
                               navigator.clipboard.writeText(msg).catch(() => {
                                 const ta = document.createElement('textarea')
                                 ta.value = msg
@@ -388,23 +407,23 @@ export default function CobranzasTab({
                             }}
                             disabled={isSending}
                             title='Copiar mensaje al portapapeles'
-                            className='flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all disabled:opacity-50'
-                            style={{ backgroundColor: '#25d36618', color: '#25d366', border: '1px solid #25d36640' }}
+                            className='flex items-center gap-1.5 h-10 cursor-pointer px-3 rounded-lg text-sm font-semibold transition-all disabled:opacity-50'
+                            style={{ backgroundColor: 'var(--c-oks)', color: 'var(--c-ok)' }}
                           >
                             <Copy className='w-3.5 h-3.5' />
-                            <span>Copiar</span>
+                            <span>{copiado === c.id ? 'Copiado' : 'Copiar'}</span>
                           </button>
                           <button
                             onClick={() => enviarCobranza(c, true)}
                             disabled={isSending}
                             title='Generar factura y enviar por WhatsApp'
-                            className='flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all disabled:opacity-50'
-                            style={{ backgroundColor: '#4f6ef720', color: '#4f6ef7', border: '1px solid #4f6ef740' }}
+                            className='flex items-center gap-1.5 h-10 cursor-pointer px-3 rounded-lg text-sm font-semibold transition-all disabled:opacity-50'
+                            style={{ backgroundColor: 'var(--c-p)', color: '#fff' }}
                           >
                             {isSending
                               ? <div className='w-3.5 h-3.5 border border-blue-500 border-t-transparent rounded-full animate-spin' />
                               : <FileText className='w-3.5 h-3.5' />}
-                            <span>Emitir Factura</span>
+                            <span>Emitir factura</span>
                           </button>
                         </div>
 
@@ -421,7 +440,7 @@ export default function CobranzasTab({
       {/* Sin pendientes */}
       {totalClientes === 0 && (
         <div className='rounded-xl p-12 text-center' style={{ backgroundColor: CARD, border: `1px solid ${BORDER}` }}>
-          <CheckCircle className='w-10 h-10 mx-auto mb-3' style={{ color: '#6ee7b7' }} />
+          <CheckCircle className='w-10 h-10 mx-auto mb-3' style={{ color: 'var(--c-ok)' }} />
           <p className='font-semibold' style={{ color: TEXT }}>Todos al día</p>
           <p className='text-sm mt-1' style={{ color: MUTED }}>No hay cobranzas pendientes</p>
         </div>

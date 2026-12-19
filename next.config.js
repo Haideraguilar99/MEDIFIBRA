@@ -38,7 +38,7 @@ const nextConfig = {
               "style-src 'self' 'unsafe-inline'",
               "img-src 'self' data: blob: https:",
               "font-src 'self' data:",
-              "connect-src 'self' https://*.turso.io wss://*.turso.io https://api.anthropic.com https://tiles.openfreemap.org https://api.maptiler.com",
+              "connect-src 'self' https://*.turso.io wss://*.turso.io https://api.anthropic.com https://tiles.openfreemap.org https://www.medellin.gov.co https://tiles.mapterhorn.com",
               "worker-src 'self' blob:",
               "frame-ancestors 'none'",
               "base-uri 'self'",

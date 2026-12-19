@@ -7,7 +7,7 @@ export async function GET() {
   try {
     const byMonth = await db.execute(`
       SELECT
-        substr(created_at, 1, 7) as month,
+        substr(datetime(created_at, '-5 hours'), 1, 7) as month,
         SUM(amount) as total,
         COUNT(*) as count
       FROM payments
@@ -36,7 +36,7 @@ export async function GET() {
       WHERE c.status = 'active'
         AND c.id NOT IN (
           SELECT DISTINCT client_id FROM payments
-          WHERE period = substr(datetime('now'), 1, 7)
+          WHERE period = substr(datetime('now', '-5 hours'), 1, 7)
             AND status = 'paid')
       ORDER BY c.payment_date ASC
       LIMIT 20`)

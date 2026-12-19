@@ -44,6 +44,8 @@ export default function FacturaPage() {
   const [client, setClient]               = useState<Client | null>(null)
   const [invoice, setInvoice]             = useState<Invoice | null>(null)
   const [loading, setLoading]             = useState(true)
+  const [falla, setFalla]                 = useState('')
+  const [reservado, setReservado]         = useState(true)
   const [downloading, setDownloading]     = useState(false)
   const [autoTriggered, setAutoTriggered] = useState(false)
   const [isCapturing, setIsCapturing]     = useState(false)
@@ -76,14 +78,11 @@ export default function FacturaPage() {
     const now2 = new Date()
     const prev = new Date(now2.getFullYear(), now2.getMonth() - 1, 1)
     const per  = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`
-    Promise.all([
-      fetch(`/api/clients/${id}`).then(r => r.json()),
-      fetch(`/api/invoices?client_id=${id}&period=${per}`).then(r => r.json()),
-    ]).then(([dc, di]) => {
-      setClient(dc.client)
-      if (di.invoices && di.invoices.length > 0) setInvoice(di.invoices[0])
-      setLoading(false)
-    }).catch(() => setLoading(false))
+    fetch(`/api/factura-publica/${id}?period=${per}`).then(async r => {
+      const d = await r.json().catch(() => null)
+      if (r.ok && d?.client) { setClient(d.client); setInvoice(d.invoice); setReservado(d.reservado !== false) }
+      else setFalla(r.status === 404 ? 'Factura no encontrada' : 'No se pudo cargar la factura. Intenta de nuevo.')
+    }).catch(() => setFalla('No hay conexion. Revisa tu internet e intenta de nuevo.')).finally(() => setLoading(false))
   }, [id])
 
 
@@ -134,7 +133,7 @@ export default function FacturaPage() {
   )
   if (!client) return (
     <div style={{ minHeight: '100vh', display: 'flex', alignItems: 'center', justifyContent: 'center', backgroundColor: '#f3f4f6' }}>
-      <p style={{ color: '#ef4444', fontFamily: 'Arial', fontSize: 20 }}>Cliente no encontrado</p>
+      <p style={{ color: '#ef4444', fontFamily: 'Arial', fontSize: 20 }}>{falla || 'Factura no encontrada'}</p>
     </div>
   )
 
@@ -150,9 +149,9 @@ export default function FacturaPage() {
   return (
     <>
       <div style={{ backgroundColor: '#0b0f19', padding: '10px 20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', position: 'sticky', top: 0, zIndex: 100 }}>
-        <Link href="/dashboard" style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#9ca3af', textDecoration: 'none', fontSize: 14, fontFamily: 'Arial' }}>
+        {reservado ? <span/> : <Link href="/dashboard" style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#9ca3af', textDecoration: 'none', fontSize: 14, fontFamily: 'Arial' }}>
           <ArrowLeft size={15} /> Dashboard
-        </Link>
+        </Link>}
         <button onClick={handleDownload} disabled={downloading} style={{ display: 'flex', alignItems: 'center', gap: 6, backgroundColor: downloading ? '#374151' : '#2563eb', color: 'white', border: 'none', borderRadius: 7, padding: '8px 18px', fontSize: 14, fontWeight: 700, cursor: downloading ? 'not-allowed' : 'pointer', fontFamily: 'Arial' }}>
           {downloading
             ? <span style={{display:'flex',alignItems:'center',gap:6}}><Loader2 size={14} style={{ animation: 'spin 1s linear infinite' }} /> Generando...</span>
@@ -220,10 +219,10 @@ export default function FacturaPage() {
                     <span>{client.city}{client.commune ? ` — Comuna ${client.commune}` : ''}</span>
                   </div>
                 )}
-                <div style={{ fontSize: 15, color: '#444', marginBottom: 5, display: 'flex', gap: 6 }}>
+                {client.cellphone && <div style={{ fontSize: 15, color: '#444', marginBottom: 5, display: 'flex', gap: 6 }}>
                   <span style={{ color: '#1565c0', fontWeight: 700, minWidth: 40 }}>Cel:</span>
                   <span style={{ fontWeight: 800, fontSize: 17 }}>{client.cellphone}</span>
-                </div>
+                </div>}
                 {client.phone && (
                   <div style={{ fontSize: 14, color: '#444', marginBottom: 5, display: 'flex', gap: 6 }}>
                     <span style={{ color: '#1565c0', fontWeight: 700, minWidth: 40 }}>Tel:</span>
