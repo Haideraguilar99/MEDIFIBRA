@@ -75,9 +75,10 @@ export default function FacturaPage() {
   const dueDate     = dueDateObj.toLocaleDateString('es-CO', { day: '2-digit', month: 'long', year: 'numeric' })
 
   useEffect(() => {
-    const now2 = new Date()
-    const prev = new Date(now2.getFullYear(), now2.getMonth() - 1, 1)
-    const per  = `${prev.getFullYear()}-${String(prev.getMonth() + 1).padStart(2, '0')}`
+    // Las facturas se guardan con el mes en que se emiten; el cobro es del mes anterior.
+    // Buscar por el mes anterior traia el numero y el valor de la factura pasada.
+    const emision = new Date()
+    const per     = `${emision.getFullYear()}-${String(emision.getMonth() + 1).padStart(2, '0')}`
     fetch(`/api/factura-publica/${id}?period=${per}`).then(async r => {
       const d = await r.json().catch(() => null)
       if (r.ok && d?.client) { setClient(d.client); setInvoice(d.invoice); setReservado(d.reservado !== false) }

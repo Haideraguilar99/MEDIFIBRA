@@ -150,9 +150,12 @@ export async function POST(req: NextRequest) {
       clientCreatedAt,
     })
 
+    // Solo un pago recibido reactiva el servicio; uno pendiente no.
     await db.execute({
-      sql:  'UPDATE clients SET classification = ?, status = ? WHERE id = ?',
-      args: [newClass, 'active', body.client_id],
+      sql:  payStatus === 'paid'
+        ? `UPDATE clients SET classification = ?, status = 'active' WHERE id = ?`
+        : 'UPDATE clients SET classification = ? WHERE id = ?',
+      args: [newClass, body.client_id],
     })
 
     const newPayment = await db.execute({

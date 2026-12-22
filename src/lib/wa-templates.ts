@@ -12,20 +12,6 @@ const EMPRESA  = 'Medifibra S.A.S'
 const WHATSAPP = '333 728 8745'
 const CUENTA   = '00995202514'
 
-// ---- OBSERVACION TEMPORAL: ajuste de tarifas octubre 2026 ----
-// Para retirarla: OBSERVACION_ACTIVA = false (o borrar este bloque).
-const OBSERVACION_ACTIVA = true
-const OBSERVACION =
-  '*Observacion:* a partir de octubre se realizara un ajuste minimo en el valor de nuestros planes de internet, con el fin de seguir fortaleciendo la calidad de nuestros servicios y mejorar nuestra atencion. Agradecemos tu comprension y confianza en MEDIFIBRA.'
-const CLASES_CON_OBSERVACION: readonly string[] = [
-  'AL_DIA',
-  'PROXIMO_PAGAR',
-  'RECORDAR_RECIBO',
-  'DEUDA_PENDIENTE',
-  'NO_PAGA_AUTORIZADO',
-  'SIN_FECHA',
-]
-
 interface Ctx { plan: string; monto: string; fechaPago: string }
 interface Plantilla { asunto: string; saludo?: 'formal'; cuerpo: string[] }
 
@@ -215,18 +201,12 @@ export function buildWAMessage(cl: WAClient, monto: string): string {
   const saludo = p.saludo === 'formal' ? `Estimado(a) ${nombre},` : `Hola ${nombre},`
 
   const partes = [`*${EMPRESA.toUpperCase()}* | ${p.asunto}`, '', saludo, '', ...p.cuerpo]
-  if (OBSERVACION_ACTIVA && CLASES_CON_OBSERVACION.includes(cls)) partes.push('', OBSERVACION)
   partes.push('', `${EMPRESA} | ${WHATSAPP}`)
   return partes.join('\n')
 }
 
-// ---- Mensajes de Cobros y Facturas (misma marca, medios de pago y observacion) ----
-function cierreComun(): string[] {
-  const out: string[] = []
-  if (OBSERVACION_ACTIVA) out.push('', OBSERVACION)
-  out.push('', `${EMPRESA} | ${WHATSAPP}`)
-  return out
-}
+// ---- Mensajes de Cobros y Facturas (misma marca, medios de pago) ----
+const cierreComun = (): string[] => ['', `${EMPRESA} | ${WHATSAPP}`]
 
 export function mensajeCobro(nombre?: string | null, plan?: string | null, monto?: string): string {
   return [

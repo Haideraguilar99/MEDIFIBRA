@@ -1,6 +1,8 @@
 'use client'
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Bell, X, CreditCard, CheckCircle, RefreshCw, AlertTriangle, Clock, Calendar } from 'lucide-react'
+import { Bell, CheckCircle, RefreshCw, X } from 'lucide-react'
+import { Aviso, bIcono, bPrimario } from '@/components/cajas/ui'
+import { Vacio } from '@/components/panel/ui'
 
 type UpcomingClient = {
   id: number
@@ -18,27 +20,8 @@ type UpcomingClient = {
   classification: string
 }
 
-type Props = {
-  dark: boolean
-  BG: string
-  BG2: string
-  CARD: string
-  BORDER: string
-  MUTED: string
-  TEXT: string
-  LIGHT: string
-  onGoToCobros?: () => void
-}
-
 function formatCOP(n: number | string): string {
   return '$' + Number(n).toLocaleString('es-CO')
-}
-
-function getInvoiceNum(clientId: number): string {
-  const now = new Date()
-  const y = now.getFullYear()
-  const m = String(now.getMonth() + 1).padStart(2, '0')
-  return 'MF-' + y + m + '-' + String(clientId).padStart(4, '0')
 }
 
 function playChime() {
@@ -64,18 +47,9 @@ function playChime() {
   } catch { /* sin Web Audio API */ }
 }
 
-const URGENCY: Record<number, { label: string; color: string; bg: string; border: string }> = {
-  0: { label: 'Vence HOY',        color: '#ef4444', bg: '#2d0a0a', border: '#991b1b' },
-  1: { label: 'Vence mañana',     color: '#f97316', bg: '#2a1400', border: '#9a3412' },
-  2: { label: 'Vence en 2 dias',  color: '#fb923c', bg: '#271200', border: '#9a3412' },
-  3: { label: 'Vence en 3 dias',  color: '#eab308', bg: '#1c1400', border: '#92400e' },
-  4: { label: 'Vence en 4 dias',  color: '#a3e635', bg: '#0f1f02', border: '#365314' },
-  5: { label: 'Vence en 5 dias',  color: '#22c55e', bg: '#052e16', border: '#166534' },
-}
+const VENCE = ['Vencen hoy', 'Vencen mañana', 'Vencen en 2 días', 'Vencen en 3 días', 'Vencen en 4 días', 'Vencen en 5 días']
 
-export default function NotificationBell({
-  dark, BG, BG2, CARD, BORDER, MUTED, TEXT, LIGHT, onGoToCobros,
-}: Props) {
+export default function NotificationBell({ onGoToCobros }: { onGoToCobros?: () => void }) {
   const [open,     setOpen]     = useState(false)
   const [clients,  setClients]  = useState<UpcomingClient[]>([])
   const [loading,  setLoading]  = useState(false)
@@ -140,172 +114,45 @@ export default function NotificationBell({
 
   return (
     <div className="relative">
-      <button
-        onClick={handleToggle}
-        aria-label={'Recordatorios de pago: ' + totalCount} aria-expanded={open}
-        title={totalCount + ' cliente' + (totalCount !== 1 ? 's' : '') + ' proximo' + (totalCount !== 1 ? 's' : '') + ' a pagar'}
-        className="relative flex items-center justify-center w-10 h-10 rounded-lg transition-all duration-200 hover:opacity-80 active:scale-95"
-        style={{ backgroundColor: CARD, border: '1px solid ' + (totalCount > 0 ? 'var(--c-av)' : BORDER) }}
-      >
-        <Bell
-          className="w-5 h-5"
-          style={{
-            color: totalCount > 0 ? 'var(--c-av)' : LIGHT,
-            
-          }}
-        />
-        {totalCount > 0 && (
-          <span
-            className="absolute -top-1.5 -right-1.5 flex items-center justify-center min-w-[20px] h-5 px-1 text-[10px] font-extrabold text-white rounded-full leading-none select-none"
-            style={{
-              backgroundColor: '#dc2626',
-            }}
-          >
-            {badgeLabel}
-          </span>
-        )}
+      <button type="button" onClick={handleToggle} aria-label={'Recordatorios de pago: ' + totalCount} aria-expanded={open} title="Próximos a pagar" className={`${bIcono} relative`}>
+        <Bell className="size-[18px]" />
+        {totalCount > 0 && <span className="absolute -right-1 -top-0.5 grid h-[17px] min-w-[17px] place-items-center rounded-full bg-[#c9302c] px-1 text-[11px] font-bold leading-none tabular-nums text-white">{badgeLabel}</span>}
       </button>
 
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div
-            className="fixed right-4 top-[4.25rem] z-50 flex flex-col rounded-2xl shadow-2xl overflow-hidden"
-            style={{
-              width: 'min(22rem, calc(100vw - 2rem))',
-              maxHeight: '82vh',
-              backgroundColor: BG2,
-              border: '1px solid ' + BORDER,
-              boxShadow: dark
-                ? '0 25px 60px rgba(0,0,0,0.6), 0 0 0 1px rgba(37,99,235,0.15)'
-                : '0 25px 60px rgba(0,0,0,0.18)',
-            }}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between gap-3 px-4 py-3 flex-shrink-0"
-              style={{ borderBottom: '1px solid ' + BORDER }}>
-              <div className="flex items-center gap-2.5 min-w-0">
-                <div className="flex items-center justify-center w-8 h-8 rounded-lg flex-shrink-0"
-                  style={{ backgroundColor: totalCount > 0 ? 'var(--c-avs)' : 'var(--c-oks)' }}>
-                  <Bell className="w-4 h-4" style={{ color: totalCount > 0 ? 'var(--c-av)' : 'var(--c-ok)' }} />
-                </div>
-                <div className="min-w-0">
-                  <h3 className="text-sm font-bold leading-tight" style={{ color: TEXT }}>Recordatorios de Pago</h3>
-                  <p className="text-xs leading-tight truncate" style={{ color: MUTED }}>
-                    {loading ? 'Actualizando...' : totalCount === 0 ? 'Sin vencimientos proximos' : totalCount + ' cliente' + (totalCount !== 1 ? 's' : '') + ' proximo' + (totalCount !== 1 ? 's' : '') + ' a pagar'}
-                  </p>
-                </div>
+          <div className="mf-ventana fixed right-3 top-[4.4rem] z-50 flex max-h-[80dvh] w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-[var(--c-b)] bg-[var(--c-s)] shadow-[var(--c-sg)]">
+            <div className="flex items-center gap-1 border-b border-[var(--c-b)] py-2.5 pl-4 pr-2">
+              <div className="min-w-0 flex-1">
+                <h3 className="text-[16px] font-bold">Próximos a pagar</h3>
+                <p role="status" className="text-[13.5px] text-[var(--c-m)]">{loading ? 'Actualizando' : `${totalCount} ${totalCount === 1 ? 'cliente' : 'clientes'} en los próximos 5 días`}</p>
               </div>
-              <div className="flex items-center gap-1.5 flex-shrink-0">
-                <button onClick={() => fetchUpcoming()} disabled={loading}
-                  className="flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-semibold transition-all hover:opacity-80 disabled:opacity-40"
-                  style={{ color: 'var(--c-pt)', backgroundColor: 'var(--c-ps)' }}>
-                  <RefreshCw className={'w-3 h-3 ' + (loading ? 'animate-spin' : '')} />
-                  <span>Actualizar</span>
-                </button>
-                <button onClick={() => setOpen(false)}
-                  className="flex items-center justify-center w-7 h-7 rounded-lg hover:opacity-70"
-                  style={{ color: MUTED }}>
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
+              <button type="button" aria-label="Actualizar" title="Actualizar" disabled={loading} onClick={() => fetchUpcoming()} className={bIcono}><RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} /></button>
+              <button type="button" aria-label="Cerrar" onClick={() => setOpen(false)} className={bIcono}><X className="size-4" /></button>
             </div>
-
-            {/* Boton ir a cobros */}
-            {totalCount > 0 && (
-              <div className="px-4 py-2.5 flex-shrink-0" style={{ borderBottom: '1px solid ' + BORDER }}>
-                <button onClick={handleIrCobros}
-                  className="w-full flex items-center justify-center gap-2 py-2 rounded-lg text-xs font-bold transition-all hover:opacity-90"
-                  style={{ backgroundColor: 'var(--c-p)', color: '#fff' }}>
-                  <CreditCard className="w-3.5 h-3.5" />
-                  Ir a Cobranzas ({totalCount} pendientes)
-                </button>
-              </div>
-            )}
-
-            {/* Lista */}
-            <div className="overflow-y-auto flex-1 px-3 py-3 space-y-4">
-              {error && (
-                <div className="flex items-start gap-2 p-3 rounded-xl text-sm"
-                  style={{ backgroundColor: 'var(--c-ers)', color: 'var(--c-er)' }}>
-                  <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                  <span>{error}</span>
-                </div>
-              )}
-
-              {!loading && !error && totalCount === 0 && (
-                <div className="flex flex-col items-center justify-center py-10 text-center">
-                  <div className="flex items-center justify-center w-14 h-14 rounded-full mb-3"
-                    style={{ backgroundColor: 'var(--c-oks)' }}>
-                    <CheckCircle className="w-7 h-7 text-[var(--c-ok)]" />
-                  </div>
-                  <p className="font-bold text-sm" style={{ color: TEXT }}>Todo en orden</p>
-                  <p className="text-xs mt-1 max-w-[200px] leading-relaxed" style={{ color: MUTED }}>
-                    No hay clientes con vencimientos en los proximos 5 dias
-                  </p>
-                </div>
-              )}
-
-              {loading && clients.length === 0 && (
-                <div className="space-y-2">
-                  {[1, 2, 3].map(i => (
-                    <div key={i} className="h-16 rounded-xl animate-pulse" style={{ backgroundColor: CARD }} />
-                  ))}
-                </div>
-              )}
-
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              {error && <div className="p-3"><Aviso>{error}</Aviso></div>}
+              {!loading && !error && totalCount === 0 && <Vacio icono={CheckCircle} titulo="Todo en orden" detalle="Nadie vence en los próximos 5 días." />}
+              {loading && clients.length === 0 && <div className="space-y-2 p-4">{[1, 2, 3].map(i => <div key={i} className="mf-esqueleto h-9" />)}</div>}
               {groupedDays.map(days => {
                 const group = clients.filter(c => c.daysUntilPayment === days)
-                const u = URGENCY[days]
                 return (
-                  <div key={days}>
-                    <div className="flex items-center gap-2 mb-2 px-0.5">
-                      <span className="text-xs font-black uppercase tracking-wider" style={{ color: days < 2 ? 'var(--c-er)' : 'var(--c-av)' }}>{u.label}</span>
-                      <span className="ml-auto text-xs font-bold px-2 py-0.5 rounded-full"
-                        style={{ backgroundColor: days < 2 ? 'var(--c-ers)' : 'var(--c-avs)', color: days < 2 ? 'var(--c-er)' : 'var(--c-av)' }}>
-                        {group.length}
-                      </span>
-                    </div>
-                    <div className="space-y-2">
-                      {group.map(client => (
-                        <div key={client.id} className="rounded-xl p-3 transition-all"
-                          style={{ backgroundColor: CARD, border: '1px solid ' + (days === 0 ? u.border : BORDER) }}>
-                          <div className="flex items-start justify-between gap-2">
-                            <div className="min-w-0">
-                              <p className="font-bold text-sm truncate" style={{ color: TEXT }}>{client.name}</p>
-                              <p className="text-xs mt-0.5" style={{ color: MUTED }}>{client.cellphone || client.phone || '—'}</p>
-                            </div>
-                            <div className="text-right flex-shrink-0">
-                              <p className="text-sm font-extrabold" style={{ color: 'var(--c-ok)' }}>{formatCOP(client.plan_value)}</p>
-                              <div className="flex items-center justify-end gap-1 mt-0.5">
-                                <Calendar className="w-2.5 h-2.5" style={{ color: MUTED }} />
-                                <span className="text-xs" style={{ color: MUTED }}>dia {client.dia_pago || client.paymentDay}</span>
-                              </div>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2 mt-2 px-2 py-1.5 rounded-lg"
-                            style={{ backgroundColor: BG, border: '1px solid ' + BORDER }}>
-                            <CreditCard className="w-3.5 h-3.5 flex-shrink-0" style={{ color: 'var(--c-pt)' }} />
-                            <span className="text-xs font-semibold truncate flex-1" style={{ color: TEXT }}>{client.plan}</span>
-                            <span className="text-xs font-mono" style={{ color: MUTED }}>{getInvoiceNum(client.id)}</span>
-                            <Clock className="w-3 h-3 flex-shrink-0" style={{ color: u.color }} />
-                          </div>
-                        </div>
+                  <section key={days}>
+                    <h4 className={`sticky top-0 flex justify-between border-b border-[var(--c-b)] bg-[var(--c-s2)] px-4 py-1.5 text-[13.5px] font-semibold ${days < 2 ? 'text-[var(--c-er)]' : 'text-[var(--c-av)]'}`}><span>{VENCE[days]}</span><span className="tabular-nums">{group.length}</span></h4>
+                    <ul className="divide-y divide-[var(--c-b)] border-b border-[var(--c-b)] last:border-0">
+                      {group.map(c => (
+                        <li key={c.id} className="flex items-center justify-between gap-3 px-4 py-2 text-[15px]">
+                          <span className="min-w-0"><b className="block truncate font-semibold">{c.name}</b><span className="block truncate text-[13.5px] text-[var(--c-m)]">{c.plan}, {c.cellphone || c.phone || 'sin celular'}</span></span>
+                          <b className="shrink-0 tabular-nums">{formatCOP(c.plan_value)}</b>
+                        </li>
                       ))}
-                    </div>
-                  </div>
+                    </ul>
+                  </section>
                 )
               })}
             </div>
-
-            {/* Footer */}
-            <div className="px-4 py-2.5 flex items-center justify-between gap-2 flex-shrink-0"
-              style={{ borderTop: '1px solid ' + BORDER }}>
-              <span className="text-xs" style={{ color: MUTED }}>Se actualiza cada 5 min</span>
-              <span className="text-xs font-mono" style={{ color: MUTED }}>
-                {new Date().toLocaleTimeString('es-CO', { hour: '2-digit', minute: '2-digit' })}
-              </span>
-            </div>
+            {totalCount > 0 && <div className="border-t border-[var(--c-b)] p-3"><button type="button" onClick={handleIrCobros} className={`${bPrimario} w-full`}>Ir a Cobranzas</button></div>}
           </div>
         </>
       )}

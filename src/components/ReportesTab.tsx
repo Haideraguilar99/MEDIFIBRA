@@ -1,11 +1,8 @@
 'use client'
 import { useState } from 'react'
-import { FileSpreadsheet, Download, AlertCircle, CheckCircle, Lock } from 'lucide-react'
-
-interface Props {
-  BG: string; CARD: string; CARD2: string
-  BORDER: string; TEXT: string; MUTED: string
-}
+import { Calendar, Download, FileSpreadsheet, Loader2, Lock } from 'lucide-react'
+import { Aviso, bPrimario, cTarjeta, foco } from '@/components/cajas/ui'
+import { CabeceraTarjeta, Titulo, orden } from '@/components/panel/ui'
 
 const MONTH_NAMES = [
   'Enero','Febrero','Marzo','Abril','Mayo','Junio',
@@ -15,7 +12,7 @@ const MONTH_NAMES = [
 const START_YEAR  = 2026
 const START_MONTH = 10
 
-export default function ReportesTab({ CARD, CARD2, BORDER, MUTED }: Props) {
+export default function ReportesTab() {
   const now   = new Date()
   const thisY = now.getFullYear()
   const thisM = now.getMonth() + 1
@@ -39,7 +36,7 @@ export default function ReportesTab({ CARD, CARD2, BORDER, MUTED }: Props) {
     allMonths.push({
       value    : v,
       label    : MONTH_NAMES[m - 1] + ' ' + String(y),
-      short    : MONTH_NAMES[m - 1].slice(0, 3).toUpperCase(),
+      short    : MONTH_NAMES[m - 1].slice(0, 3),
       available: !isCur || today >= 4,
       year     : y,
     })
@@ -56,9 +53,6 @@ export default function ReportesTab({ CARD, CARD2, BORDER, MUTED }: Props) {
 
   const info  = allMonths.find(mo => mo.value === selected)
   const canDl = info?.available ?? false
-  const BLUE  = '#3b82f6'
-  const GRN   = '#22c55e'
-  const YLW   = '#f59e0b'
 
   const handleDownload = async () => {
     if (!canDl || downloading) return
@@ -84,130 +78,52 @@ export default function ReportesTab({ CARD, CARD2, BORDER, MUTED }: Props) {
   }
 
   return (
-    <div className="space-y-5">
-
-      <div className="flex items-center gap-3">
-        <FileSpreadsheet className="w-5 h-5" style={{ color: BLUE }} />
-        <h2 className="text-2xl font-bold tracking-tight">Reportes</h2>
-      </div>
-
-      <div style={{ backgroundColor: CARD, border: '1px solid ' + BORDER }}
-        className="rounded-xl p-5">
-
-        <h3 className="text-sm font-semibold mb-5">Selecciona el mes a reportar</h3>
-
-        <div className="space-y-5 mb-5">
-          {years.map(yr => (
-            <div key={yr}>
-              <div className="flex items-center gap-3 mb-3">
-                <div className="h-px flex-1" style={{ backgroundColor: BORDER }} />
-                <span className="text-sm font-bold tracking-widest px-2.5 py-0.5 rounded-full"
-                  style={{ color: 'var(--c-pt)', backgroundColor: 'var(--c-ps)' }}>
-                  {yr}
-                </span>
-                <div className="h-px flex-1" style={{ backgroundColor: BORDER }} />
+    <div className="space-y-4">
+      <Titulo titulo="Reportes" detalle="Descargue el Excel de cada mes. Cada mes se habilita desde el día 4." />
+      <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+        <section className={cTarjeta}>
+          <CabeceraTarjeta titulo="Elija el mes" icono={Calendar} />
+          <div className="space-y-4 p-4">
+            {years.map(yr => (
+              <div key={yr}>
+                <p className="mb-2 text-[13.5px] font-semibold text-[var(--c-r)]">{yr}</p>
+                <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+                  {byYear[yr].map((mo, i) => {
+                    const isSel = mo.value === selected
+                    return (
+                      <button key={mo.value} type="button" aria-pressed={isSel} disabled={!mo.available} onClick={() => setSelected(mo.value)} style={orden(i)}
+                        title={mo.available ? mo.label : 'Disponible desde el día 4'}
+                        className={`mf-entra inline-flex h-11 cursor-pointer items-center justify-center gap-1.5 rounded-lg border text-[15px] font-semibold transition-all active:scale-[.97] disabled:cursor-not-allowed disabled:opacity-45 ${foco} ${isSel ? 'border-[var(--c-p)] bg-[var(--c-p)] text-white' : 'border-[var(--c-b)] hover:border-[var(--c-pt)] hover:bg-[var(--c-s2)]'}`}>
+                        {mo.short}{!mo.available && <Lock className="size-3" aria-hidden />}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
-              <div className="grid grid-cols-3 sm:grid-cols-6 gap-2.5">
-                {byYear[yr].map(mo => {
-                  const isSel = mo.value === selected
-                  return (
-                    <button
-                      key={mo.value}
-                      onClick={() => mo.available && setSelected(mo.value)}
-                      disabled={!mo.available}
-                      title={mo.available ? mo.label : 'Disponible desde el dia 4'}
-                      className="rounded-xl py-4 text-center transition-all border"
-                      style={{
-                        backgroundColor: isSel ? 'var(--c-ps)' : CARD2,
-                        borderColor    : isSel ? 'var(--c-pt)' : 'transparent',
-                        opacity        : mo.available ? 1 : 0.3,
-                        cursor         : mo.available ? 'pointer' : 'not-allowed',
-                      }}
-                    >
-                      <p className="text-sm font-bold"
-                        style={{ color: isSel ? 'var(--c-pt)' : 'var(--c-t)' }}>
-                        {mo.short}
-                      </p>
-                      <div className="flex justify-center mt-2">
-                        {mo.available
-                          ? <div className="w-1.5 h-1.5 rounded-full"
-                              style={{ backgroundColor: isSel ? BLUE : 'transparent' }} />
-                          : <Lock className="w-3 h-3" style={{ color: '#475569' }} />
-                        }
-                      </div>
-                    </button>
-                  )
-                })}
-              </div>
+            ))}
+            <div className="flex flex-col gap-3 border-t border-[var(--c-b)] pt-4 sm:flex-row sm:items-center sm:justify-between">
+              <p className="text-[15px]"><b>{info?.label ?? 'Elija un mes'}</b>{info && <span className="block text-[13.5px] text-[var(--c-m)]">{canDl ? 'Listo para descargar' : 'Disponible desde el día 4'}</span>}</p>
+              <button type="button" onClick={handleDownload} disabled={!canDl || downloading} className={bPrimario}>
+                {downloading ? <Loader2 className="size-4 animate-spin" /> : <Download className="size-4" />}{downloading ? 'Creando Excel' : 'Descargar Excel'}
+              </button>
             </div>
-          ))}
-        </div>
-
-        {info && (
-          <div className="rounded-lg px-4 py-3.5 mb-4 flex items-start gap-3"
-            style={{ backgroundColor: CARD2, border: '1px solid ' + BORDER }}>
-            {canDl
-              ? <CheckCircle className="w-4 h-4 mt-0.5 shrink-0" style={{ color: GRN }} />
-              : <AlertCircle className="w-4 h-4 mt-0.5 shrink-0" style={{ color: YLW }} />}
-            <div>
-              <p className="text-sm font-semibold">{info.label}</p>
-              <p className="text-sm mt-1" style={{ color: MUTED }}>
-                {canDl
-                  ? 'Clientes sin pago, tasa de éxito de cobro, recaudo por método y faltante por plan'
-                  : 'Estará disponible a partir del día 4 del mes en curso'}
-              </p>
-            </div>
+            {error && <Aviso>{error}</Aviso>}
           </div>
-        )}
-
-        <button
-          onClick={handleDownload}
-          disabled={!canDl || downloading}
-          className="w-full flex items-center justify-center gap-3 py-4 rounded-xl font-semibold text-base text-white"
-          style={{
-            backgroundColor: canDl ? 'var(--c-p)' : '#475569',
-            opacity: !canDl || downloading ? 0.6 : 1,
-            cursor : !canDl || downloading ? 'not-allowed' : 'pointer',
-          }}
-        >
-          {downloading
-            ? <>
-                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-                Generando Excel...
-              </>
-            : <>
-                <Download className="w-4 h-4" />
-                {'Descargar Excel' + (info ? ' — ' + info.label : '')}
-              </>
-          }
-        </button>
-
-        {error && <p className="mt-3 text-sm text-center text-[var(--c-er)]">{error}</p>}
+        </section>
+        <section className={cTarjeta}>
+          <CabeceraTarjeta titulo="Qué trae el Excel" detalle="4 hojas" icono={FileSpreadsheet} />
+          <ol className="divide-y divide-[var(--c-b)] text-[15px]">
+            {[
+              ['Resumen ejecutivo', 'Ingresos, tasa de éxito, deuda estimada y recaudo por medio de pago'],
+              ['Clientes sin pago', 'Nombre, plan, valor mensual, clasificación y celular'],
+              ['Faltante por plan', 'Cuánto falta cobrar en cada plan de internet'],
+              ['Sin cobro enviado', 'Clientes activos sin mensaje de cobranza este mes'],
+            ].map(([tit, det], i) => (
+              <li key={tit} className="flex gap-3 px-4 py-2.5"><span className="grid size-6 shrink-0 place-items-center rounded-md bg-[var(--c-ps)] text-[13.5px] font-bold text-[var(--c-pt)]">{i + 1}</span><span><b className="font-semibold">{tit}</b><span className="block text-[13.5px] text-[var(--c-m)]">{det}</span></span></li>
+            ))}
+          </ol>
+        </section>
       </div>
-
-      <div style={{ backgroundColor: CARD, border: '1px solid ' + BORDER }}
-        className="rounded-xl p-5">
-        <h3 className="text-sm font-semibold mb-4">El reporte Excel incluye 4 hojas</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {[
-            { c: BLUE,      t: 'Hoja 1 — Resumen Ejecutivo', d: 'Ingresos, tasa de éxito, deuda estimada y recaudo por Efectivo, Bancolombia y Nequi' },
-            { c: '#ef4444', t: 'Hoja 2 — Clientes Sin Pago',  d: 'Lista con nombre, plan, valor mensual, clasificacion y celular' },
-            { c: YLW,       t: 'Hoja 3 — Faltante por Plan',  d: 'Cuanto falta cobrar agrupado por cada plan de internet' },
-            { c: '#8b5cf6', t: 'Hoja 4 — Sin Cobro Enviado',  d: 'Clientes activos sin mensaje de cobranza enviado este mes' },
-          ].map((item, i) => (
-            <div key={i} className="flex items-start gap-3 rounded-lg p-3.5"
-              style={{ backgroundColor: CARD2 }}>
-              <div className="w-2.5 h-2.5 rounded-full mt-0.5 shrink-0"
-                style={{ backgroundColor: item.c }} />
-              <div>
-                <p className="text-sm font-semibold">{item.t}</p>
-                <p className="text-sm mt-0.5" style={{ color: MUTED }}>{item.d}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
     </div>
   )
 }

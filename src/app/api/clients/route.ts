@@ -1,5 +1,4 @@
 import { db } from '@/lib/db'
-import { broadcast } from '@/lib/sse'
 import { computeAutoClassification } from '@/lib/classification'
 import { NextRequest, NextResponse } from 'next/server'
 import { safeError } from '@/lib/errors'
@@ -45,6 +44,9 @@ export async function POST(req: NextRequest) {
     }
 
     const b = await req.json()
+    if (!String(b.name ?? '').trim() || !String(b.plan ?? '').trim()) {
+      return NextResponse.json({ error: 'Nombre y plan son obligatorios' }, { status: 400 })
+    }
     // Calcular clasificacion automatica segun dia_pago (ignora lo que mande el form)
     // Cliente nuevo: siempre AL_DIA — su primer cobro es un mes despues
     const autoClass = b.dia_pago ? 'AL_DIA' : 'SIN_FECHA'
@@ -84,7 +86,6 @@ export async function POST(req: NextRequest) {
     })
     const rowId = result.lastInsertRowid?.toString() ?? '0'
     const nc    = await db.execute({ sql: 'SELECT * FROM clients WHERE id=?', args: [rowId] })
-    broadcast('new-client', nc.rows[0])
     return NextResponse.json({ client: nc.rows[0] }, { status: 201 })
   } catch (error) {
     return NextResponse.json({ error: safeError(error) }, { status: 500 })

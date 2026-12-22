@@ -1,6 +1,9 @@
 'use client'
 import { useEffect, useState, useCallback } from 'react'
-import { CheckCircle, ChevronDown, ChevronRight, Phone, FileText, AlertTriangle, Clock, Copy } from 'lucide-react'
+import { AlertTriangle, CheckCircle, ChevronDown, Clock, Copy, FileText, Loader2, Search, Wallet } from 'lucide-react'
+import { ErrorCarga, Estado, bPrimario, bSecundario, cTarjeta } from '@/components/cajas/ui'
+import { Buscador, Cargando, Indicador, Segmentos, Titulo, Vacio, orden } from '@/components/panel/ui'
+import { normalizar } from '@/lib/cajas'
 import { nombreLimpio } from '@/lib/wa-templates'
 
 type CobranzaClient = {
@@ -42,9 +45,10 @@ function buildMensaje(c: CobranzaClient, linkFactura: string): string {
   const tv     = c.incluye_tv > 0
   const puntos = c.puntos_tv || 0
   const suspendido = c.classification === 'SUSPENDIDO'
+  const vencido = c.classification === 'SUSPENDIDO_TEMP'
 
   const partes: string[] = [
-    `*${EMPRESA.toUpperCase()}* | ${suspendido ? 'Aviso de suspension' : 'Recordatorio de pago'}`,
+    `*${EMPRESA.toUpperCase()}* | ${suspendido ? 'Aviso de suspension' : vencido ? 'Pago vencido' : 'Recordatorio de pago'}`,
     '',
     `Hola ${nombre},`,
     '',
@@ -76,7 +80,9 @@ function buildMensaje(c: CobranzaClient, linkFactura: string): string {
     )
   } else {
     partes.push(
-      'Te informamos que tu fecha de pago se acerca. A continuacion el detalle de tu servicio:',
+      vencido
+        ? 'Tu fecha de pago ya vencio y aun no registramos tu pago. Realizalo hoy para evitar la suspension del servicio. Este es el detalle:'
+        : 'Te informamos que tu fecha de pago se acerca. A continuacion el detalle de tu servicio:',
       '',
       `*Plan:* ${c.plan}`,
     )
@@ -102,33 +108,15 @@ function buildMensaje(c: CobranzaClient, linkFactura: string): string {
   return partes.join('\n')
 }
 
-// Badge de clasificación
-function ClaseBadge({ cls }: { cls: string }) {
-  if (cls === 'SUSPENDIDO') return (
-    <span className='text-sm px-2 py-0.5 rounded-full font-semibold flex items-center gap-1'
-      style={{ backgroundColor: 'var(--c-ers)', color: 'var(--c-er)' }}>
-      <AlertTriangle className='w-3 h-3' />Suspendido
-    </span>
-  )
-  if (cls === 'SUSPENDIDO_TEMP') return (
-    <span className='text-sm px-2 py-0.5 rounded-full font-semibold flex items-center gap-1'
-      style={{ backgroundColor: 'var(--c-ers)', color: 'var(--c-er)' }}>
-      <AlertTriangle className='w-3 h-3' />Suspendido Temp
-    </span>
-  )
-  return (
-    <span className='text-sm px-2 py-0.5 rounded-full font-semibold flex items-center gap-1'
-      style={{ backgroundColor: 'var(--c-avs)', color: 'var(--c-av)' }}>
-      <Clock className='w-3 h-3' />Próximo a pagar
-    </span>
-  )
-}
+const Marca = ({ children }: { children: string }) => (
+  <span className='inline-flex h-7 items-center gap-1 rounded-full bg-[var(--c-oks)] px-2 text-[13px] font-semibold text-[var(--c-ok)]'><CheckCircle className='size-3.5' />{children}</span>
+)
 
-export default function CobranzasTab({
-  BG, CARD, BORDER, TEXT, MUTED,
-}: {
-  BG: string; CARD: string; CARD2?: string; BORDER: string; TEXT: string; MUTED: string
-}) {
+type Clase = 'todos' | 'PROXIMO_PAGAR' | 'SUSPENDIDO_TEMP' | 'SUSPENDIDO'
+
+export default function CobranzasTab() {
+  const [q, setQ] = useState('')
+  const [clase, setClase] = useState<Clase>('todos')
   const [clients,   setClients]   = useState<CobranzaClient[]>([])
   const [loading,   setLoading]   = useState(true)
   const [error,     setError]     = useState('')
@@ -195,7 +183,7 @@ export default function CobranzasTab({
       const r = await fetch('/api/invoices/generar', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ period, dia_pago: c.dia_pago }),
+        body: JSON.stringify({ period, client_id: c.id }),
       })
       if (!r.ok) { alert('Error al generar factura'); return null }
       return `https://medifibra-filc.vercel.app/factura/${c.id}`
@@ -207,18 +195,22 @@ export default function CobranzasTab({
 
   const enviarCobranza = async (c: CobranzaClient, incluirFactura: boolean) => {
     setSending(c.id)
+    // Se abre ya, con el clic: si se abre despues de esperar, el navegador la bloquea.
+    const ventana = window.open('', '_blank')
     try {
       let link = `https://medifibra-filc.vercel.app/factura/${c.id}`
       if (incluirFactura) {
         const generado = await generarFactura(c)
-        if (!generado) { setSending(null); return }
+        if (!generado) { ventana?.close(); setSending(null); return }
         link = generado
         setEnviadoTs(prev => ({ ...prev, [c.id]: new Date().toISOString() }))
         setClients(prev => prev.map(x => x.id === c.id ? { ...x, has_invoice: 1 } : x))
       }
       const phone = (c.cellphone ?? '').replace(/\D/g, '')
       const msg   = encodeURIComponent(buildMensaje(c, link))
-      window.open(`https://wa.me/57${phone}?text=${msg}`, '_blank')
+      const destino = `https://wa.me/57${phone}?text=${msg}`
+      if (ventana) ventana.location.href = destino
+      else window.open(destino, '_blank')
       await fetch('/api/notifications/log', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -235,216 +227,95 @@ export default function CobranzasTab({
     }
   }
 
-  if (loading) return (
-    <div className='flex items-center justify-center h-64'>
-      <div className='text-center'>
-        <div className='w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-3' />
-        <p className='text-sm' style={{ color: MUTED }}>Cargando cobranzas...</p>
-      </div>
-    </div>
-  )
+  const copiar = (c: CobranzaClient) => {
+    const msg = buildMensaje(c, `https://medifibra-filc.vercel.app/factura/${c.id}`)
+    setCopiado(c.id); setTimeout(() => setCopiado(x => x === c.id ? null : x), 2500)
+    navigator.clipboard.writeText(msg).catch(() => {
+      const ta = document.createElement('textarea')
+      ta.value = msg
+      document.body.appendChild(ta)
+      ta.select()
+      document.execCommand('copy')
+      document.body.removeChild(ta)
+    })
+  }
 
+  if (loading) return <div className='space-y-4'><Titulo titulo='Cobranzas' /><Cargando /></div>
   // Un error nunca se muestra como "Todos al dia".
-  if (error) return (
-    <div role='alert' className='rounded-xl p-10 text-center' style={{ backgroundColor: CARD, border: `1px solid ${BORDER}` }}>
-      <p className='font-semibold' style={{ color: 'var(--c-er)' }}>{error}</p>
-      <button type='button' onClick={load} className='mt-4 h-11 cursor-pointer rounded-lg px-4 text-sm font-semibold' style={{ border: `1px solid ${BORDER}`, color: TEXT }}>Reintentar</button>
-    </div>
-  )
+  if (error) return <div className='space-y-4'><Titulo titulo='Cobranzas' /><ErrorCarga mensaje={error} reintentar={load} /></div>
 
-  // Totales para el header
-  const totalClientes  = clients.length
-  const totalSusp      = clients.filter(c => c.classification === 'SUSPENDIDO').length
-  const totalSuspTemp  = clients.filter(c => c.classification === 'SUSPENDIDO_TEMP').length
-  const totalProximo   = clients.filter(c => c.classification === 'PROXIMO_PAGAR').length
-
+  const cuantos = (cls: string, lista = clients) => lista.filter(c => c.classification === cls).length
+  const t = normalizar(q)
+  const filtrados = clients.filter(c => (clase === 'todos' || c.classification === clase) && (!t || normalizar(c.name).includes(t) || (c.cellphone ?? '').includes(t)))
   // Días que realmente tienen clientes (puede haber días fuera de DIAS)
-  const diasConClientes = Array.from(new Set(clients.map(c => c.dia_pago)))
-    .sort((a, b) => parseInt(a) - parseInt(b))
+  const diasConClientes = Array.from(new Set(filtrados.map(c => c.dia_pago))).sort((a, b) => parseInt(a) - parseInt(b))
 
   return (
     <div className='space-y-4'>
-
-      {/* Header */}
-      <div className='rounded-xl p-4' style={{ backgroundColor: CARD, border: `1px solid ${BORDER}` }}>
-        <div className='flex items-center justify-between flex-wrap gap-3'>
-          <div>
-            <h2 className='text-2xl font-bold tracking-tight' style={{ color: TEXT }}>Cobranzas</h2>
-            <p className='text-sm mt-0.5' style={{ color: MUTED }}>
-              Periodo {period}. Próximos a pagar, suspendidos temporalmente y suspendidos.
-            </p>
-          </div>
-          <div className='flex items-center gap-4 flex-wrap'>
-            <div className='text-center'>
-              <div className='text-xl font-bold' style={{ color: 'var(--c-av)' }}>{totalProximo}</div>
-              <div className='text-sm' style={{ color: MUTED }}>Próximos</div>
-            </div>
-            <div className='text-center'>
-              <div className='text-xl font-bold' style={{ color: 'var(--c-er)' }}>{totalSuspTemp}</div>
-              <div className='text-sm' style={{ color: MUTED }}>Susp. temporal</div>
-            </div>
-            <div className='text-center'>
-              <div className='text-xl font-bold' style={{ color: 'var(--c-er)' }}>{totalSusp}</div>
-              <div className='text-sm' style={{ color: MUTED }}>Suspendidos</div>
-            </div>
-            <div className='text-center'>
-              <div className='text-xl font-bold' style={{ color: TEXT }}>{totalClientes}</div>
-              <div className='text-sm' style={{ color: MUTED }}>Total</div>
-            </div>
-          </div>
-        </div>
+      <Titulo titulo='Cobranzas' detalle={`Periodo ${period}. Envíe la factura por WhatsApp o copie el mensaje.`} />
+      <div className='grid grid-cols-2 gap-3 xl:grid-cols-4'>
+        <Indicador destacado i={0} titulo='Por cobrar' valor={clients.reduce((s, c) => s + Number(c.plan_value), 0)} formato={fmt} nota={`${clients.length} clientes`} icono={Wallet} />
+        <Indicador i={1} titulo='Próximos a pagar' valor={cuantos('PROXIMO_PAGAR')} nota='Vencen en 3 días o menos' icono={Clock} tono='av' ir={() => setClase('PROXIMO_PAGAR')} />
+        <Indicador i={2} titulo='Suspendido temporal' valor={cuantos('SUSPENDIDO_TEMP')} nota='De 1 a 3 días de mora' icono={AlertTriangle} tono='er' ir={() => setClase('SUSPENDIDO_TEMP')} />
+        <Indicador i={3} titulo='Suspendidos' valor={cuantos('SUSPENDIDO')} nota='4 días de mora o más' icono={AlertTriangle} tono='er' ir={() => setClase('SUSPENDIDO')} />
       </div>
 
-      {/* Pestañas por día — dinámicas según clientes reales */}
-      {diasConClientes.map(dia => {
-        const grupo     = clients.filter(c => c.dia_pago === dia)
-        const isOpen    = openDias[dia] ?? true
-        const nSusp     = grupo.filter(c => c.classification === 'SUSPENDIDO').length
-        const nSuspTemp = grupo.filter(c => c.classification === 'SUSPENDIDO_TEMP').length
-        const nProximo  = grupo.filter(c => c.classification === 'PROXIMO_PAGAR').length
+      {clients.length > 0 && (
+        <div className='flex flex-col gap-2.5 lg:flex-row'>
+          <Buscador className='flex-1' texto='Nombre o celular' valor={q} cambiar={setQ} />
+          <Segmentos nombre='Estado' valor={clase} cambiar={setClase} opciones={[
+            { valor: 'todos', texto: 'Todos', n: clients.length }, { valor: 'PROXIMO_PAGAR', texto: 'Próximos', n: cuantos('PROXIMO_PAGAR') },
+            { valor: 'SUSPENDIDO_TEMP', texto: 'Temporal', n: cuantos('SUSPENDIDO_TEMP') }, { valor: 'SUSPENDIDO', texto: 'Suspendidos', n: cuantos('SUSPENDIDO') }]} />
+        </div>
+      )}
 
+      {diasConClientes.map((dia, i) => {
+        const grupo  = filtrados.filter(c => c.dia_pago === dia)
+        const isOpen = openDias[dia] ?? true
         return (
-          <div key={dia} className='rounded-xl overflow-hidden'
-            style={{ border: `1px solid ${nSusp > 0 || nSuspTemp > 0 ? 'var(--c-er)' : BORDER}` }}>
-
-            {/* Cabecera de la pestaña */}
-            <button
-              onClick={() => toggleDia(dia)}
-              className='w-full flex items-center justify-between px-4 py-3 transition-colors'
-              style={{ backgroundColor: CARD }}
-            >
-              <div className='flex items-center gap-3 flex-wrap'>
-                {isOpen
-                  ? <ChevronDown  className='w-4 h-4' style={{ color: MUTED }} />
-                  : <ChevronRight className='w-4 h-4' style={{ color: MUTED }} />}
-                <span className='font-bold text-sm' style={{ color: 'var(--c-pt)' }}>
-                  Día {dia}
-                </span>
-                {nSusp > 0 && (
-                  <span className='text-sm px-2 py-0.5 rounded-full font-semibold'
-                    style={{ backgroundColor: 'var(--c-ers)', color: 'var(--c-er)' }}>
-                    {nSusp} suspendido{nSusp > 1 ? 's' : ''}
-                  </span>
-                )}
-                {nSuspTemp > 0 && (
-                  <span className='text-sm px-2 py-0.5 rounded-full font-semibold'
-                    style={{ backgroundColor: 'var(--c-ers)', color: 'var(--c-er)' }}>
-                    {nSuspTemp} susp. temp
-                  </span>
-                )}
-                {nProximo > 0 && (
-                  <span className='text-sm px-2 py-0.5 rounded-full font-semibold'
-                    style={{ backgroundColor: 'var(--c-avs)', color: 'var(--c-av)' }}>
-                    {nProximo} próximo{nProximo > 1 ? 's' : ''}
-                  </span>
-                )}
-              </div>
-              <span className='text-sm font-bold' style={{ color: TEXT }}>
-                {grupo.length} cliente{grupo.length !== 1 ? 's' : ''}
-              </span>
+          <section key={dia} style={orden(i)} className={`${cTarjeta} mf-entra overflow-hidden`}>
+            <button type='button' aria-expanded={isOpen} onClick={() => toggleDia(dia)} className='flex h-12 w-full cursor-pointer items-center gap-3 px-4 text-left transition-colors hover:bg-[var(--c-s2)] focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[var(--c-pt)]'>
+              <span className='grid size-8 shrink-0 place-items-center rounded-lg bg-[var(--c-p)] text-[15px] font-bold tabular-nums text-white'>{dia}</span>
+              <span className='flex-1 truncate text-[15px] font-semibold'>Pagan el día {dia}</span>
+              <span className='text-[13.5px] tabular-nums text-[var(--c-m)]'>{grupo.length} {grupo.length === 1 ? 'cliente' : 'clientes'}<span className='hidden sm:inline'>, {fmt(grupo.reduce((s, c) => s + Number(c.plan_value), 0))}</span></span>
+              <ChevronDown className={`size-4 shrink-0 text-[var(--c-m)] transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`} />
             </button>
-
-            {/* Lista de clientes */}
             {isOpen && (
-              <div style={{ backgroundColor: BG }}>
-                {grupo.map((c, i) => {
-                  const isSending       = sending === c.id
-                  const recentlySent    = cobradoTs[c.id] ? hoursAgo(cobradoTs[c.id]) < 12 : false
-                  const facturaEnviada  = !!c.has_invoice || !!enviadoTs[c.id]
-
+              <ul className='mf-aparece divide-y divide-[var(--c-b)] border-t border-[var(--c-b)]'>
+                {grupo.map(c => {
+                  const isSending      = sending === c.id
+                  const recentlySent   = cobradoTs[c.id] ? hoursAgo(cobradoTs[c.id]) < 12 : false
+                  const facturaEnviada = !!c.has_invoice || !!enviadoTs[c.id]
                   return (
-                    <div key={c.id} className='px-4 py-3 text-sm'
-                      style={{ borderTop: i > 0 ? `1px solid ${BORDER}` : undefined }}>
-                      <div className='flex items-start justify-between gap-3 flex-wrap'>
-
-                        {/* Info del cliente */}
-                        <div className='min-w-0 basis-full sm:flex-1 sm:basis-0'>
-                          <div className='flex items-center gap-2 flex-wrap'>
-                            <span className='font-semibold' style={{ color: TEXT }}>{c.name}</span>
-                            <ClaseBadge cls={c.classification} />
-                            {facturaEnviada && (
-                              <span className='text-sm px-1.5 py-0.5 rounded-full font-semibold flex items-center gap-1'
-                                style={{ backgroundColor: 'var(--c-oks)', color: 'var(--c-ok)' }}>
-                                <CheckCircle className='w-3 h-3' />Factura enviada
-                              </span>
-                            )}
-                          </div>
-                          <div className='flex items-center gap-3 mt-0.5 flex-wrap'>
-                            <span className='flex items-center gap-1 text-sm' style={{ color: MUTED }}>
-                              <Phone className='w-3 h-3' />{c.cellphone || '—'}
-                            </span>
-                            <span className='text-sm font-medium' style={{ color: 'var(--c-pt)' }}>{c.plan}</span>
-                            <span className='text-sm font-bold' style={{ color: TEXT }}>{fmt(c.plan_value)}</span>
-                            {c.incluye_tv > 0 && (
-                              <span className='text-sm' style={{ color: 'var(--c-av)' }}>
-                                + MediTV ({c.puntos_tv || 0} pts)
-                              </span>
-                            )}
-                          </div>
-                        </div>
-
-                        {/* Acciones */}
-                        <div className='flex items-center gap-2 flex-shrink-0 flex-wrap'>
-                          {recentlySent && (
-                            <span className='text-sm px-2 py-0.5 rounded-full font-semibold'
-                              style={{ backgroundColor: 'var(--c-oks)', color: 'var(--c-ok)' }}>
-                              Enviado
-                            </span>
-                          )}
-                          <button
-                            onClick={() => {
-                              const link = `https://medifibra-filc.vercel.app/factura/${c.id}`
-                              const msg = buildMensaje(c, link)
-                              setCopiado(c.id); setTimeout(() => setCopiado(x => x === c.id ? null : x), 2500)
-                              navigator.clipboard.writeText(msg).catch(() => {
-                                const ta = document.createElement('textarea')
-                                ta.value = msg
-                                document.body.appendChild(ta)
-                                ta.select()
-                                document.execCommand('copy')
-                                document.body.removeChild(ta)
-                              })
-                            }}
-                            disabled={isSending}
-                            title='Copiar mensaje al portapapeles'
-                            className='flex items-center gap-1.5 h-10 cursor-pointer px-3 rounded-lg text-sm font-semibold transition-all disabled:opacity-50'
-                            style={{ backgroundColor: 'var(--c-oks)', color: 'var(--c-ok)' }}
-                          >
-                            <Copy className='w-3.5 h-3.5' />
-                            <span>{copiado === c.id ? 'Copiado' : 'Copiar'}</span>
-                          </button>
-                          <button
-                            onClick={() => enviarCobranza(c, true)}
-                            disabled={isSending}
-                            title='Generar factura y enviar por WhatsApp'
-                            className='flex items-center gap-1.5 h-10 cursor-pointer px-3 rounded-lg text-sm font-semibold transition-all disabled:opacity-50'
-                            style={{ backgroundColor: 'var(--c-p)', color: '#fff' }}
-                          >
-                            {isSending
-                              ? <div className='w-3.5 h-3.5 border border-blue-500 border-t-transparent rounded-full animate-spin' />
-                              : <FileText className='w-3.5 h-3.5' />}
-                            <span>Emitir factura</span>
-                          </button>
-                        </div>
-
+                    <li key={c.id} className='flex flex-col gap-2 px-4 py-2.5 transition-colors hover:bg-[var(--c-s2)] md:flex-row md:items-center md:gap-4'>
+                      <div className='min-w-0 flex-1'>
+                        <p className='flex flex-wrap items-center gap-2'>
+                          <b className='text-[15px] font-semibold'>{c.name}</b><Estado cls={c.classification} />
+                          {facturaEnviada && <Marca>Factura emitida</Marca>}{recentlySent && <Marca>Cobro enviado</Marca>}
+                        </p>
+                        <p className='mt-0.5 flex flex-wrap gap-x-3 text-[13.5px] tabular-nums text-[var(--c-m)]'>
+                          <span>{c.cellphone || 'Sin celular'}</span><span>{c.plan}</span><b className='text-[var(--c-t)]'>{fmt(c.plan_value)}</b>
+                          {c.incluye_tv > 0 && <span>MediTV, {c.puntos_tv || 0} {c.puntos_tv === 1 ? 'punto' : 'puntos'}</span>}
+                        </p>
                       </div>
-                    </div>
+                      <div className='grid grid-cols-2 gap-2 sm:flex'>
+                        <button type='button' disabled={isSending} title='Copiar mensaje al portapapeles' onClick={() => copiar(c)} className={`${bSecundario} ${copiado === c.id ? '!border-[var(--c-ok)] !text-[var(--c-ok)]' : ''}`}>
+                          {copiado === c.id ? <CheckCircle className='size-4' /> : <Copy className='size-4' />}{copiado === c.id ? 'Copiado' : 'Copiar'}
+                        </button>
+                        <button type='button' disabled={isSending} title='Generar factura y enviar por WhatsApp' onClick={() => enviarCobranza(c, true)} className={`${bPrimario}`}>
+                          {isSending ? <Loader2 className='size-4 animate-spin' /> : <FileText className='size-4' />}Emitir factura
+                        </button>
+                      </div>
+                    </li>
                   )
                 })}
-              </div>
+              </ul>
             )}
-          </div>
+          </section>
         )
       })}
 
-      {/* Sin pendientes */}
-      {totalClientes === 0 && (
-        <div className='rounded-xl p-12 text-center' style={{ backgroundColor: CARD, border: `1px solid ${BORDER}` }}>
-          <CheckCircle className='w-10 h-10 mx-auto mb-3' style={{ color: 'var(--c-ok)' }} />
-          <p className='font-semibold' style={{ color: TEXT }}>Todos al día</p>
-          <p className='text-sm mt-1' style={{ color: MUTED }}>No hay cobranzas pendientes</p>
-        </div>
-      )}
+      {!filtrados.length && <section className={cTarjeta}>{clients.length ? <Vacio icono={Search} titulo='Ningún cliente coincide' /> : <Vacio icono={CheckCircle} titulo='Todos al día' detalle='No hay cobranzas pendientes.' />}</section>}
     </div>
   )
 }

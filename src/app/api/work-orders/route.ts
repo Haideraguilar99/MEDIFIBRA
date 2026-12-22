@@ -143,8 +143,8 @@ export async function POST(req: NextRequest) {
       args: [orderNumber, newId.toString()]
     });
 
-    // Push server-to-server — orden principal
-    if (!is_secondary) {
+    // Push server-to-server al tecnico de esta orden
+    {
       await sendPushToTechnician(
         Number(technician_id),
         newId.toString(),

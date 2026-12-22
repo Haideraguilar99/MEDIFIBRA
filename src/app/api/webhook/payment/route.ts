@@ -1,4 +1,5 @@
 import { db } from '@/lib/db'
+import { bogotaToday, computeClassification, nextPeriodToPay } from '@/lib/classification'
 import { NextRequest, NextResponse } from 'next/server'
 export const dynamic = 'force-dynamic'
 
@@ -43,10 +44,11 @@ export async function POST(req: NextRequest) {
 
     if (!clientRow && client_name) {
       const r = await db.execute({
-        sql: "SELECT * FROM clients WHERE name LIKE ? AND status='active' LIMIT 1",
+        sql: "SELECT * FROM clients WHERE name LIKE ? AND status='active' LIMIT 2",
         args: [`%${client_name}%`]
       })
-      clientRow = r.rows[0] ?? null
+      // Con dos coincidencias no se adivina a quien aplicar el pago.
+      clientRow = r.rows.length === 1 ? r.rows[0] : null
     }
 
     if (!clientRow) {
@@ -62,10 +64,23 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Monto de pago inválido' }, { status: 400 })
     }
 
-    const finalPeriod = period ?? new Date().toISOString().slice(0, 7)
+    const dia  = clientRow.dia_pago ? String(clientRow.dia_pago) : null
+    const alta = clientRow.created_at ? String(clientRow.created_at) : null
+    const ultimo = async () => {
+      const r = await db.execute({ sql: `SELECT MAX(period) AS lp FROM payments WHERE client_id = ? AND status = 'paid'`, args: [clientRow.id] })
+      return r.rows[0]?.lp ? String(r.rows[0].lp) : null
+    }
+    const hoy = bogotaToday()
+    const finalPeriod = /^\d{4}-(0[1-9]|1[0-2])$/.test(String(period ?? '')) ? String(period)
+      : nextPeriodToPay(dia, await ultimo(), alta) ?? `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`
+
+    // Si n8n reintenta el mismo pago, no se registra dos veces.
+    const repetido = await db.execute({
+      sql: `SELECT id FROM payments WHERE client_id = ? AND status = 'paid' AND created_at >= datetime('now', '-10 minutes')`, args: [clientRow.id],
+    })
+    if (repetido.rows.length) return NextResponse.json({ error: 'Pago repetido en menos de 10 minutos' }, { status: 409 })
     const finalMethod = method ?? 'whatsapp'
 
-    // Registrar pago y actualizar clasificación a AL_DIA directamente
     const result = await db.execute({
       sql: `INSERT INTO payments (client_id, amount, period, method, status, notes) VALUES (?,?,?,?,?,?)`,
       args: [clientRow.id, finalAmount, finalPeriod, finalMethod, 'paid', notes ?? 'Registrado via WhatsApp']
@@ -73,11 +88,9 @@ export async function POST(req: NextRequest) {
 
     const rowId = result.lastInsertRowid?.toString() ?? '0'
 
-    // Actualizar clasificación a AL_DIA — igual que payments/route.ts POST paid
-    await db.execute({
-      sql: `UPDATE clients SET classification='AL_DIA', updated_at=datetime('now') WHERE id=?`,
-      args: [clientRow.id]
-    })
+    // El estado lo decide el motor: puede seguir debiendo otro mes.
+    const { classification } = computeClassification({ currentClassification: '', diaPago: dia, lastPaymentPeriod: await ultimo(), clientCreatedAt: alta })
+    await db.execute({ sql: `UPDATE clients SET classification = ?, status = 'active' WHERE id = ?`, args: [classification, clientRow.id] })
 
     const newPayment = await db.execute({
       sql: `SELECT p.*, c.name as client_name, c.plan, c.cellphone

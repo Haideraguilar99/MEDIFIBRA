@@ -1,5 +1,6 @@
 import { db } from '@/lib/db'
-import { broadcast } from '@/lib/sse'
+import { computeClassification } from '@/lib/classification'
+import { copiarAnulados } from '@/lib/anulados'
 import { NextRequest, NextResponse } from 'next/server'
 import { safeError } from '@/lib/errors'
 
@@ -23,6 +24,22 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     if (!cur.rows[0]) return NextResponse.json({ error: 'Cliente no encontrado' }, { status: 404 })
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const c = cur.rows[0] as any
+    // Si cambia el dia de pago o vuelve a estar activo, el estado de cobro se recalcula
+    // en el momento. Si la oficina eligio un estado a mano, ese manda.
+    let clase = String(b.classification ?? c.classification ?? 'AL_DIA')
+    const eligioEstado = b.classification !== undefined && b.classification !== c.classification
+    const cambioDia  = b.dia_pago !== undefined && String(b.dia_pago ?? '') !== String(c.dia_pago ?? '')
+    const reactivado = b.status === 'active' && c.status !== 'active'
+    if (!eligioEstado && (cambioDia || reactivado)) {
+      const pago = await db.execute({ sql: `SELECT MAX(period) AS lp FROM payments WHERE client_id = ? AND status = 'paid'`, args: [id] })
+      clase = computeClassification({
+        // INHABILITADO se quita al reactivar; los demas estados protegidos se respetan.
+        currentClassification: reactivado && clase === 'INHABILITADO' ? '' : clase,
+        diaPago: String(b.dia_pago ?? c.dia_pago ?? ''),
+        lastPaymentPeriod: pago.rows[0]?.lp ? String(pago.rows[0].lp) : null,
+        clientCreatedAt: c.created_at ? String(c.created_at) : null,
+      }).classification
+    }
     await db.execute({
       sql: `UPDATE clients SET
               name=?,email=?,phone=?,cellphone=?,address=?,city=?,neighborhood=?,commune=?,
@@ -46,7 +63,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         b.plan_value       ?? c.plan_value       ?? 0,
         b.reference        ?? c.reference        ?? '',
         b.status           ?? c.status           ?? 'active',
-        b.classification   ?? c.classification   ?? 'AL_DIA',
+        clase,
         b.notes            ?? c.notes            ?? '',
         b.suspension_reason ?? c.suspension_reason ?? '',
         b.cedula           ?? c.cedula           ?? '',
@@ -64,7 +81,6 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
       ]
     })
     const updated = await db.execute({ sql: 'SELECT * FROM clients WHERE id=?', args: [id] })
-    broadcast('update-client', updated.rows[0])
     return NextResponse.json({ client: updated.rows[0] })
   } catch (error) {
     return NextResponse.json({ error: safeError(error) }, { status: 500 })
@@ -79,24 +95,15 @@ export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id:
     if (!check.rows[0]) return NextResponse.json({ error: 'Cliente no encontrado' }, { status: 404 })
     // Borrar TODOS los registros relacionados antes del cliente
     // (Turso no ejecuta ON DELETE CASCADE automáticamente sin PRAGMA por conexión)
-    await db.execute({ sql: 'DELETE FROM notifications_log WHERE client_id=?', args: [id] })
-    await db.execute({ sql: 'DELETE FROM invoices WHERE client_id=?', args: [id] })
-    await db.execute({ sql: 'DELETE FROM payments WHERE client_id=?', args: [id] })
-    await db.execute({ sql: 'DELETE FROM equipment_records WHERE client_id=?', args: [id] })
-    await db.execute({ sql: 'DELETE FROM client_ratings WHERE client_id=?', args: [id] })
-    await db.execute({ sql: 'DELETE FROM service_followup WHERE client_id=?', args: [id] })
-    await db.execute({ sql: 'DELETE FROM tickets WHERE client_id=?', args: [id] })
-    await db.execute({ sql: 'DELETE FROM equipment WHERE client_id=?', args: [id] })
-    await db.execute({ sql: 'DELETE FROM streaming_accounts WHERE client_id=?', args: [id] })
-    // work_orders: borrar evidencias primero, luego las órdenes
-    const orders = await db.execute({ sql: 'SELECT id FROM work_orders WHERE client_id=?', args: [id] })
-    for (const row of orders.rows) {
-      await db.execute({ sql: 'DELETE FROM service_evidence WHERE work_order_id=?', args: [row.id] })
-    }
-    await db.execute({ sql: 'DELETE FROM work_orders WHERE client_id=?', args: [id] })
-    // Finalmente borrar el cliente
-    await db.execute({ sql: 'DELETE FROM clients WHERE id=?', args: [id] })
-    broadcast('delete-client', { id })
+    // Todo o nada: si algo falla, no queda un cliente a medio borrar.
+    await db.batch([
+      { sql: copiarAnulados('client_id = ?'), args: ['Cliente eliminado desde el panel', id] },
+      ...['notifications_log', 'invoices', 'payments', 'equipment_records', 'client_ratings', 'service_followup', 'tickets', 'equipment', 'streaming_accounts']
+        .map(tabla => ({ sql: `DELETE FROM ${tabla} WHERE client_id = ?`, args: [id] })),
+      { sql: 'DELETE FROM service_evidence WHERE work_order_id IN (SELECT id FROM work_orders WHERE client_id = ?)', args: [id] },
+      { sql: 'DELETE FROM work_orders WHERE client_id = ?', args: [id] },
+      { sql: 'DELETE FROM clients WHERE id = ?', args: [id] },
+    ], 'write')
     return NextResponse.json({ success: true })
   } catch (error) {
     return NextResponse.json({ error: safeError(error) }, { status: 500 })

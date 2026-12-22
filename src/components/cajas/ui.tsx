@@ -4,33 +4,37 @@ import { X } from 'lucide-react'
 import { getCC } from '@/lib/classification'
 import { MAX_BARRIO, MAX_NUMERO_CAJA, MAX_REFERENCIA, type Caja } from '@/lib/cajas'
 
-/** Colores de las pantallas de cajas. Azul y rojo salen del logo de MEDIFIBRA. */
+/** Colores de MEDIFIBRA: azul y rojo del logo. Unico lugar donde se cambian. */
 export function tema(dark: boolean): CSSProperties {
   const v = dark
-    ? { mf: '30%', mt: '25%', bg: '#0c101b', s: '#141a28', s2: '#1c2435', b: '#2b3549', bi: '#64728a', t: '#f1f5f9', m: '#a8b3c4', p: '#3f5fe0', pt: '#a3b4ff', ps: '#232c4d', ok: '#6ee7a0', oks: '#0c2717', av: '#fcd34d', avs: '#2b2008', er: '#fca5a5', ers: '#341314' }
-    : { mf: '12%', mt: '78%', bg: '#f3f5fa', s: '#ffffff', s2: '#f5f7fb', b: '#dfe4ee', bi: '#8290a6', t: '#0f172a', m: '#51607a', p: '#1b2a6b', pt: '#1b2a6b', ps: '#e9edfa', ok: '#15703a', oks: '#eafaf0', av: '#92400e', avs: '#fff7e0', er: '#b3231b', ers: '#fdeeed' }
+    ? { mf: '22%', mt: '25%', bg: '#0a0e18', s: '#121828', s2: '#1a2135', b: '#27304a', bi: '#3a4564', t: '#eef1f8', m: '#99a4bd', p: '#3c59d6', ph: '#4d69e4', pt: '#a9b8ff', ps: '#1f294b', r: '#ef4b45', rs: '#3a1719', ok: '#6ee7a0', oks: '#0f2a1b', av: '#fcd34d', avs: '#2d230b', er: '#fca5a5', ers: '#381719', so: '0 1px 2px rgb(0 0 0 / .4)', sg: '0 24px 48px -12px rgb(0 0 0 / .7)' }
+    : { mf: '9%', mt: '82%', bg: '#f4f5f9', s: '#ffffff', s2: '#f6f7fb', b: '#e4e7ef', bi: '#cfd5e2', t: '#10162a', m: '#5d6780', p: '#1b2a6b', ph: '#263a8c', pt: '#1b2a6b', ps: '#e9edfa', r: '#c9302c', rs: '#fdeceb', ok: '#15703a', oks: '#e9f7ef', av: '#92400e', avs: '#fdf5e0', er: '#b3231b', ers: '#fdeeed', so: '0 1px 2px rgb(16 22 42 / .06)', sg: '0 24px 48px -12px rgb(16 22 42 / .28)' }
   return { ...Object.fromEntries(Object.entries(v).map(([k, c]) => [`--c-${k}`, c])), color: 'var(--c-t)', colorScheme: dark ? 'dark' : 'light' } as CSSProperties
 }
 
-const foco = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--c-pt)]'
-export const cTarjeta = 'rounded-xl border border-[var(--c-b)] bg-[var(--c-s)]'
-export const cCampo = `h-11 w-full min-w-0 rounded-lg border border-[var(--c-bi)] bg-[var(--c-s)] px-3 text-base text-[var(--c-t)] placeholder:text-[var(--c-m)] xl:text-sm ${foco}`
-const base = `inline-flex h-11 cursor-pointer items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 text-sm font-semibold disabled:cursor-not-allowed disabled:opacity-45 ${foco}`
-export const bPrimario = `${base} bg-[var(--c-p)] text-white hover:brightness-110`
+export const foco = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--c-pt)]'
+export const cTarjeta = 'rounded-xl border border-[var(--c-b)] bg-[var(--c-s)] shadow-[var(--c-so)]'
+// 16 px en celular: con menos, el iPhone hace zoom al escribir.
+export const cCampo = `mf-campo h-11 w-full min-w-0 rounded-lg border border-[var(--c-bi)] bg-[var(--c-s)] px-3 text-base text-[var(--c-t)] transition-[border-color,box-shadow] placeholder:text-[var(--c-m)] focus:border-[var(--c-pt)] focus:outline-none focus:ring-3 focus:ring-[var(--c-ps)] sm:text-[15px]`
+const base = `inline-flex h-11 shrink-0 cursor-pointer select-none items-center justify-center gap-2 whitespace-nowrap rounded-lg px-4 text-[14.5px] font-semibold transition-all duration-150 active:scale-[.98] disabled:pointer-events-none disabled:opacity-45 ${foco}`
+export const bPrimario = `${base} bg-[var(--c-p)] text-white shadow-[var(--c-so)] hover:bg-[var(--c-ph)]`
 export const bSecundario = `${base} border border-[var(--c-bi)] bg-[var(--c-s)] text-[var(--c-t)] hover:bg-[var(--c-s2)]`
 export const bPeligro = `${base} bg-[#b3231b] text-white hover:brightness-110`
+export const bIcono = `inline-grid size-10 shrink-0 cursor-pointer place-items-center rounded-lg text-[var(--c-m)] transition-all hover:bg-[var(--c-ps)] hover:text-[var(--c-pt)] active:scale-95 disabled:opacity-45 ${foco}`
 
 export function Estado({ cls }: { cls: string }) {
   const c = getCC(cls)
   return (
-    <span className="inline-flex whitespace-nowrap rounded-full border px-2.5 py-1 text-xs font-semibold"
-      style={{ backgroundColor: `color-mix(in srgb, ${c.border} var(--c-mf), var(--c-s))`, color: `color-mix(in srgb, ${c.border} var(--c-mt), var(--c-t))`, borderColor: `color-mix(in srgb, ${c.border} 45%, var(--c-s))` }}>{c.label}</span>
+    <span className="inline-flex h-7 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 text-[13px] font-semibold"
+      style={{ backgroundColor: `color-mix(in srgb, ${c.border} var(--c-mf), var(--c-s))`, color: `color-mix(in srgb, ${c.border} var(--c-mt), var(--c-t))`, borderColor: `color-mix(in srgb, ${c.border} 30%, var(--c-s))` }}>
+      <span aria-hidden className="size-1.5 rounded-full" style={{ backgroundColor: `color-mix(in srgb, ${c.border} 70%, ${c.text})` }} />{c.label}
+    </span>
   )
 }
 
 export function Aviso({ tipo = 'er', children }: { tipo?: 'er' | 'av' | 'ok'; children: ReactNode }) {
   return (
-    <div role={tipo === 'er' ? 'alert' : 'status'} className="rounded-lg px-3 py-2 text-sm font-medium"
+    <div role={tipo === 'er' ? 'alert' : 'status'} className="rounded-lg px-3 py-2 text-[16px] font-medium"
       style={{ backgroundColor: `var(--c-${tipo}s)`, color: `var(--c-${tipo})` }}>{children}</div>
   )
 }
@@ -45,7 +49,12 @@ export function ErrorCarga({ mensaje, reintentar }: { mensaje: string; reintenta
 }
 
 /** Ventana nativa: atrapa el foco y cierra con Escape. En celular sube desde abajo. */
-export function Ventana({ titulo, cerrar, children }: { titulo: string; cerrar: () => void; children: ReactNode }) {
+export function Ventana({ titulo, detalle, pie, ancha = false, fija = false, cerrar, children }: {
+  titulo: string; detalle?: ReactNode; pie?: ReactNode; ancha?: boolean
+  /** Con datos a medio escribir: tocar fuera no la cierra. */
+  fija?: boolean
+  cerrar: () => void; children: ReactNode
+}) {
   const ref = useRef<HTMLDialogElement>(null)
   useEffect(() => {
     const d = ref.current
@@ -54,14 +63,15 @@ export function Ventana({ titulo, cerrar, children }: { titulo: string; cerrar: 
   }, [])
   return (
     <dialog ref={ref} aria-label={titulo} onCancel={e => { e.preventDefault(); cerrar() }}
-      onClick={e => { if (e.target === e.currentTarget) cerrar() }}
-      className="m-0 mt-auto w-full max-w-none rounded-t-2xl border border-[var(--c-b)] bg-[var(--c-s)] p-0 text-[var(--c-t)] backdrop:bg-black/60 sm:m-auto sm:max-w-lg sm:rounded-2xl">
-      <div className="flex max-h-[88dvh] flex-col">
-        <div className="flex items-center justify-between gap-3 border-b border-[var(--c-b)] py-3 pl-5 pr-3">
-          <h3 className="text-lg font-bold">{titulo}</h3>
-          <button type="button" aria-label="Cerrar" onClick={cerrar} className={`grid size-11 cursor-pointer place-items-center rounded-lg hover:bg-[var(--c-s2)] ${foco}`}><X className="size-5" /></button>
+      onMouseDown={e => { if (!fija && e.target === e.currentTarget) cerrar() }}
+      className={`mf-ventana m-0 mt-auto w-full max-w-none rounded-t-2xl border border-[var(--c-b)] bg-[var(--c-s)] p-0 text-[var(--c-t)] shadow-[var(--c-sg)] backdrop:bg-[#0a0e18]/60 backdrop:backdrop-blur-[2px] sm:m-auto sm:rounded-2xl ${ancha ? 'sm:max-w-3xl' : 'sm:max-w-lg'}`}>
+      <div className="flex max-h-[90dvh] flex-col">
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--c-b)] py-3.5 pl-5 pr-3">
+          <div className="min-w-0"><h3 className="text-base font-bold leading-snug">{titulo}</h3>{detalle && <div className="mt-0.5 text-[15px] text-[var(--c-m)]">{detalle}</div>}</div>
+          <button type="button" aria-label="Cerrar" onClick={cerrar} className={bIcono}><X className="size-[18px]" /></button>
         </div>
-        <div className="min-h-0 overflow-y-auto p-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">{children}</div>
+        <div className="min-h-0 overflow-y-auto p-5">{children}</div>
+        {pie && <div className="flex flex-col-reverse gap-2 border-t border-[var(--c-b)] bg-[var(--c-s2)] px-5 py-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:flex-row sm:justify-end">{pie}</div>}
       </div>
     </dialog>
   )
@@ -101,10 +111,10 @@ export function FormCaja({ caja, barrio = '', numero = '', listo, volver }: {
 
   const campo = (k: keyof typeof f, etiqueta: string, max: number, ayuda: string, requerido: boolean) => (
     <label className="block">
-      <span className="mb-1.5 block text-sm font-semibold">{etiqueta}</span>
+      <span className="mb-1.5 block text-[16px] font-semibold">{etiqueta}</span>
       <input className={`${cCampo} ${k === 'numero' ? 'uppercase' : ''}`} value={f[k]} maxLength={max} required={requerido} autoComplete="off"
         autoFocus={k === 'numero'} onChange={e => setF(p => ({ ...p, [k]: e.target.value }))} />
-      <span className="mt-1 block text-sm text-[var(--c-m)]">{ayuda}</span>
+      <span className="mt-1 block text-[16px] text-[var(--c-m)]">{ayuda}</span>
     </label>
   )
   return (

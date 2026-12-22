@@ -22,16 +22,16 @@ export async function GET(req: NextRequest) {
   const pagosRes = await db.execute({
     sql: `SELECT method, SUM(amount) as total, COUNT(*) as count
           FROM payments
-          WHERE status='paid' AND strftime('%Y-%m', created_at) = ?
+          WHERE status='paid' AND substr(datetime(created_at, '-5 hours'), 1, 7) = ?
           GROUP BY method`,
     args: [period]
   })
 
   // 3. Clientes que pagaron este mes
   const pagadosRes = await db.execute({
-    sql: `SELECT COUNT(DISTINCT client_id) as pagados
-          FROM payments
-          WHERE status='paid' AND strftime('%Y-%m', created_at) = ?`,
+    sql: `SELECT COUNT(DISTINCT p.client_id) as pagados
+          FROM payments p JOIN clients c ON c.id = p.client_id AND c.status='active' AND c.dia_pago != ''
+          WHERE p.status='paid' AND substr(datetime(p.created_at, '-5 hours'), 1, 7) = ?`,
     args: [period]
   })
   const pagados = Number(pagadosRes.rows[0].pagados ?? 0)
@@ -39,7 +39,7 @@ export async function GET(req: NextRequest) {
   // 4. Ingresos totales del mes
   const ingresosRes = await db.execute({
     sql: `SELECT COALESCE(SUM(amount),0) as total FROM payments
-          WHERE status='paid' AND strftime('%Y-%m', created_at) = ?`,
+          WHERE status='paid' AND substr(datetime(created_at, '-5 hours'), 1, 7) = ?`,
     args: [period]
   })
   const ingresosTotales = Number(ingresosRes.rows[0].total ?? 0)
@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
             AND NOT EXISTS (
               SELECT 1 FROM payments p
               WHERE p.client_id = c.id AND p.status='paid'
-                AND strftime('%Y-%m', p.created_at) = ?
+                AND substr(datetime(p.created_at, '-5 hours'), 1, 7) = ?
             )
           ORDER BY CAST(c.dia_pago AS INTEGER) ASC, c.name ASC`,
     args: [period]
@@ -70,7 +70,7 @@ export async function GET(req: NextRequest) {
             AND NOT EXISTS (
               SELECT 1 FROM payments p
               WHERE p.client_id = c.id AND p.status='paid'
-                AND strftime('%Y-%m', p.created_at) = ?
+                AND substr(datetime(p.created_at, '-5 hours'), 1, 7) = ?
             )
           GROUP BY c.plan, c.plan_value
           ORDER BY c.plan_value DESC`,
@@ -87,7 +87,7 @@ export async function GET(req: NextRequest) {
             AND NOT EXISTS (
               SELECT 1 FROM notifications_log nl
               WHERE nl.client_id = c.id AND nl.type='cobro_enviado'
-                AND strftime('%Y-%m', nl.sent_at) = ?
+                AND substr(datetime(nl.sent_at, '-5 hours'), 1, 7) = ?
             )
           ORDER BY CAST(c.dia_pago AS INTEGER) ASC, c.name ASC`,
     args: [period]
@@ -109,7 +109,7 @@ export async function GET(req: NextRequest) {
     NOVEDAD_PAGO:'Novedad de pago', NO_PAGA_AUTORIZADO:'No paga autorizado',
     SUSPENDIDO_TEMP:'Suspendido temporal', SUSPENDIDO:'Suspendido',
     RECOGER_EQUIPO:'Recoger equipo', USUARIO_PERDIDO:'Usuario perdido',
-    SIN_FECHA:'Sin fecha'
+    SIN_FECHA:'Sin fecha', INHABILITADO:'Inhabilitado'
   }
 
   // ── Colores ──────────────────────────────────────────
@@ -267,7 +267,7 @@ export async function GET(req: NextRequest) {
 
   const tasa = Number(tasaExito)
   kpiRow(5, 'Clientes activos con fecha de pago', String(totalActivos), C.headerBg)
-  kpiRow(6, 'Pagos registrados este mes', String(pagados), C.green)
+  kpiRow(6, 'Clientes que pagaron este mes', String(pagados), C.green)
   kpiRow(7, 'Clientes sin pago', String(sinPago), C.red)
   kpiRow(8, 'Ingresos recaudados', `$${ingresosTotales.toLocaleString('es-CO')}`, C.green)
   kpiRow(9, 'Deuda total estimada', `$${deudaTotal.toLocaleString('es-CO')}`, C.red)
@@ -295,11 +295,12 @@ export async function GET(req: NextRequest) {
   })
   ws1.getRow(13).height = 22
 
-  // Solo 3 metodos: efectivo, bancolombia, nequi
   const METODOS_DISPLAY = [
     { key:'efectivo',    label:'Efectivo' },
     { key:'bancolombia', label:'Bancolombia' },
+    { key:'bre-b',       label:'Bre-B' },
     { key:'nequi',       label:'Nequi' },
+    { key:'otros',       label:'Otros medios' },
   ]
   const metMap: Record<string,{total:number,count:number}> = {}
   for (const r of pagosRes.rows) {

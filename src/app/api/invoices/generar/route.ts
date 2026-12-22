@@ -1,14 +1,18 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { bogotaToday, periodDueDate } from '@/lib/classification'
 
 export async function POST(req: Request) {
   try {
-    const { period, dia_pago } = await req.json()
+    // Con client_id crea solo la factura de ese cliente, aunque este suspendido.
+    const { period, dia_pago, client_id } = await req.json()
     if (typeof period !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return NextResponse.json({ error: 'Falta period (YYYY-MM)' }, { status: 400 })
 
-    const [year, month] = period.split('-').map(Number)
-
-    const clients = await db.execute({ sql: `
+    const hoy = bogotaToday()
+    const mesEmision = `${hoy.getFullYear()}${String(hoy.getMonth() + 1).padStart(2, '0')}`
+    const clients = client_id != null ? await db.execute({
+      sql: `SELECT id, name, plan, plan_value, incluye_tv, dia_pago FROM clients WHERE id = ? AND status <> 'disabled'`, args: [Number(client_id)],
+    }) : await db.execute({ sql: `
       SELECT c.id, c.name, c.plan, c.plan_value, c.incluye_tv, c.dia_pago
       FROM clients c
       WHERE c.status = 'active'
@@ -27,10 +31,9 @@ export async function POST(req: Request) {
       if (existing.rows.length > 0) { skipped++; continue }
 
       const dia = parseInt(c.dia_pago as string) || 30
-      const due = new Date(year, month - 1, dia)
-      const due_date = due.toISOString().slice(0, 10)
-      const now = new Date()
-      const invoice_number = `MF-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}-${String(c.id).padStart(4,'0')}`
+      const due = periodDueDate(period, dia) // el dia 30 se ajusta al fin de mes
+      const due_date = `${period}-${String(due.getDate()).padStart(2, '0')}`
+      const invoice_number = `MF-${mesEmision}-${String(c.id).padStart(4,'0')}`
 
       await db.execute({
         sql: `INSERT INTO invoices (client_id, period, amount, due_date, plan, plan_value, incluye_tv, invoice_number, method, notes, status, created_at)

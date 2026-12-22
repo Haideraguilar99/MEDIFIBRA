@@ -1,6 +1,6 @@
 'use client'
 import { useEffect, useRef, useState } from 'react'
-import { LngLatBounds, Map as Mapa, Marker, NavigationControl, setWorkerUrl } from 'maplibre-gl'
+import { FullscreenControl, LngLatBounds, Map as Mapa, Marker, NavigationControl, setWorkerUrl } from 'maplibre-gl'
 import 'maplibre-gl/dist/maplibre-gl.css'
 import type { Caja } from '@/lib/cajas'
 import { CENTRO_MEDELLIN, INCLINACION_3D, ZOOM_MAXIMO, estiloDe, guardarVista, leerVista, permitirGiro, ponerRelieve, registrarRelieve, type Fondo } from './capas'
@@ -20,14 +20,17 @@ const colorDe = (n: number) => (RANGOS.find(r => n >= r.min) ?? RANGOS[3]).color
 
 function Selector({ nombre, valor, opciones, elegir }: { nombre: string; valor: string; opciones: string[]; elegir: (v: string) => void }) {
   return (
-    <div role="group" aria-label={nombre} className="flex rounded-lg bg-white p-1 shadow-md">
+    <div role="group" aria-label={nombre} className="flex rounded-xl border border-[var(--c-b)] bg-[var(--c-s)] p-1 shadow-lg">
       {opciones.map(o => (
         <button key={o} type="button" aria-pressed={o === valor} onClick={() => elegir(o)}
-          className={`h-9 min-w-11 cursor-pointer rounded-md px-3 text-sm font-bold focus-visible:outline-2 focus-visible:outline-[#1b2a6b] ${o === valor ? 'bg-[#1b2a6b] text-white' : 'text-slate-700 hover:bg-slate-100'}`}>{o}</button>
+          className={`h-9 min-w-11 cursor-pointer rounded-lg px-3 text-[14.5px] font-semibold focus-visible:outline-2 focus-visible:outline-[#1b2a6b] ${o === valor ? 'bg-[var(--c-p)] text-white' : 'text-[var(--c-m)] hover:bg-[var(--c-s2)]'}`}>{o}</button>
       ))}
     </div>
   )
 }
+
+/** En pantalla ancha el panel tapa la izquierda del mapa; en celular, la ficha tapa abajo. */
+const ancho = () => window.matchMedia('(min-width: 1024px)').matches
 
 export default function MapaCajas({ cajas, elegida, elegir }: {
   cajas: Caja[]; elegida: number | null; elegir: (id: number) => void
@@ -52,7 +55,7 @@ export default function MapaCajas({ cajas, elegida, elegir }: {
     try {
       m = new Mapa({ container: cont.current, style: estiloDe(actual.current.fondo), center: CENTRO_MEDELLIN, zoom: 16, pitch: actual.current.tresD ? INCLINACION_3D : 0, maxPitch: 78, maxZoom: ZOOM_MAXIMO, attributionControl: { compact: true },
         pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
-        locale: { 'NavigationControl.ZoomIn': 'Acercar', 'NavigationControl.ZoomOut': 'Alejar', 'NavigationControl.ResetBearing': 'Volver al norte', 'Map.Title': 'Mapa de cajas', 'AttributionControl.ToggleAttribution': 'Fuente del mapa' } })
+        locale: { 'NavigationControl.ZoomIn': 'Acercar', 'NavigationControl.ZoomOut': 'Alejar', 'NavigationControl.ResetBearing': 'Volver al norte', 'FullscreenControl.Enter': 'Pantalla completa', 'FullscreenControl.Exit': 'Salir de pantalla completa', 'Map.Title': 'Mapa de cajas', 'AttributionControl.ToggleAttribution': 'Fuente del mapa' } })
     } catch (e) {
       console.error('[Mapa de zonas]', e)
       // eslint-disable-next-line react-hooks/set-state-in-effect -- el navegador no tiene WebGL
@@ -60,6 +63,8 @@ export default function MapaCajas({ cajas, elegida, elegir }: {
       return
     }
     m.addControl(new NavigationControl({ visualizePitch: false }), 'top-right')
+    // Pantalla completa con todo lo que va encima del mapa, no solo el fondo.
+    if (document.fullscreenEnabled) m.addControl(new FullscreenControl({ container: cont.current.closest<HTMLElement>('[data-mapa]') ?? undefined }), 'top-right')
     permitirGiro(m, actual.current.tresD)
     m.on('style.load', () => { if (actual.current.fondo === 'calles') setFondo('ok'); ponerRelieve(m, actual.current.tresD) })
     m.on('sourcedata', e => { if (e.sourceId === 'satelite' && e.tile) setFondo('ok') })
@@ -107,7 +112,7 @@ export default function MapaCajas({ cajas, elegida, elegir }: {
     for (const [id, x] of marcas.current) if (!vivas.has(id)) { x.m.remove(); marcas.current.delete(id) }
     if (!encuadrado.current && vivas.size) {
       encuadrado.current = true
-      m.fitBounds(limites, { padding: { top: 130, right: 70, bottom: 50, left: 60 }, maxZoom: 18, animate: false, pitch: m.getPitch() })
+      m.fitBounds(limites, { padding: ancho() ? { top: 130, right: 80, bottom: 80, left: 440 } : { top: 210, right: 60, bottom: 80, left: 40 }, maxZoom: 18, animate: false, pitch: m.getPitch() })
     }
   }, [cajas, elegida])
 
@@ -116,7 +121,7 @@ export default function MapaCajas({ cajas, elegida, elegir }: {
     if (elegida === ultima.current) return
     ultima.current = elegida
     const c = cajas.find(k => k.id === elegida)
-    if (c?.latitud != null && c.longitud != null) mapa.current?.easeTo({ center: [c.longitud, c.latitud], zoom: Math.max(mapa.current.getZoom(), 18) })
+    if (c?.latitud != null && c.longitud != null) mapa.current?.easeTo({ center: [c.longitud, c.latitud], zoom: Math.max(mapa.current.getZoom(), 18), offset: ancho() ? [195, 0] : [0, -110] })
   }, [elegida, cajas])
 
   const cambiar = (n: { tresD?: boolean; fondo?: Fondo }) => {
@@ -136,11 +141,11 @@ export default function MapaCajas({ cajas, elegida, elegir }: {
   return (
     <div className="relative h-full w-full bg-[#e8ecef]">
       <div ref={cont} className="h-full w-full" />
-      <div className="absolute left-3 top-3 z-10 flex max-w-[calc(100%-5rem)] flex-wrap gap-2">
+      <div className="absolute left-3 top-20 z-10 flex gap-2 lg:left-auto lg:right-[3.75rem] lg:top-4">
         <Selector nombre="Dimensión del mapa" valor={vista.tresD ? '3D' : '2D'} opciones={['2D', '3D']} elegir={v => cambiar({ tresD: v === '3D' })} />
         <Selector nombre="Fondo del mapa" valor={vista.fondo === 'satelite' ? 'Satélite' : 'Calles'} opciones={['Satélite', 'Calles']} elegir={v => cambiar({ fondo: v === 'Satélite' ? 'satelite' : 'calles' })} />
       </div>
-      {fondo === 'falla' && <p role="status" className="absolute inset-x-3 bottom-10 z-10 mx-auto w-fit rounded-lg bg-white px-3 py-2 text-sm font-medium text-slate-900 shadow-md">El fondo del mapa no cargó. Las cajas siguen disponibles.</p>}
+      {fondo === 'falla' && <p role="status" className="absolute inset-x-3 top-32 z-10 mx-auto w-fit lg:left-[26rem] rounded-lg bg-white px-3 py-2 text-sm font-medium text-slate-900 shadow-md">El fondo del mapa no cargó. Las cajas siguen disponibles.</p>}
     </div>
   )
 }

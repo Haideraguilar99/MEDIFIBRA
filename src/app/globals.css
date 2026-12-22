@@ -5,6 +5,16 @@
   --foreground: #0F172A;
 }
 
+/* Medidas fijas: todos los equipos ven el panel igual, aunque el navegador tenga otra
+   letra base. Para agrandar todo parejo se usa el zoom del navegador. */
+html { font-size: 16px; }
+@theme {
+  --breakpoint-sm: 640px;
+  --breakpoint-md: 768px;
+  --breakpoint-lg: 1024px;
+  --breakpoint-xl: 1240px;
+  --breakpoint-2xl: 1500px;
+}
 @theme inline {
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -21,9 +31,51 @@ body {
 * {
   box-sizing: border-box;
 }
+::selection { background: #1b2a6b; color: #fff; }
+input[type="number"]::-webkit-inner-spin-button,
+input[type="number"]::-webkit-outer-spin-button { -webkit-appearance: none; margin: 0; }
+input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
 
 /* Scrollbar sutil */
-::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #CBD5E1; border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: #94A3B8; }
+::-webkit-scrollbar-thumb { background: rgb(133 146 173 / .45); border-radius: 8px; }
+::-webkit-scrollbar-thumb:hover { background: rgb(133 146 173 / .75); }
+
+/* Flecha propia para los selectores, separada del borde */
+select.mf-campo {
+  appearance: none;
+  padding-right: 2.25rem;
+  background: var(--c-s) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238592ad' stroke-width='2.5' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right .7rem center / 16px;
+  text-overflow: ellipsis;
+}
+
+/* Controles del mapa: debajo de los selectores en celular, a su lado en escritorio */
+.mapa-zonas .maplibregl-ctrl-top-right { top: 70px; right: 2px; }
+.mapa-zonas .maplibregl-ctrl-group { border-radius: 12px; overflow: hidden; }
+.mapa-zonas .maplibregl-ctrl-group button { width: 36px; height: 36px; }
+@media (min-width: 1024px) { .mapa-zonas .maplibregl-ctrl-top-right { top: 6px; right: 6px; } }
+
+/* ── Movimiento del panel ─────────────────────────────────────────────
+   entra: pantallas y tarjetas (con --i se escalonan) · ventana: modales
+   barra: barras de avance · cajon: menu del celular                    */
+@keyframes mf-aparece { from { opacity: 0 } to { opacity: 1 } }
+@keyframes mf-entra   { from { opacity: 0; transform: translateY(8px) } to { opacity: 1; transform: none } }
+@keyframes mf-ventana { from { opacity: 0; transform: translateY(12px) scale(.98) } to { opacity: 1; transform: none } }
+@keyframes mf-barra   { from { transform: scaleX(0) } to { transform: none } }
+@keyframes mf-cajon   { from { transform: translateX(-100%) } to { transform: none } }
+@keyframes mf-brillo  { from { background-position: 200% 0 } to { background-position: -200% 0 } }
+@utility mf-aparece { animation: mf-aparece 180ms ease-out both; }
+@utility mf-entra { animation: mf-entra 320ms cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--i, 0) * 45ms); }
+@utility mf-ventana { animation: mf-ventana 220ms cubic-bezier(.2,.8,.2,1) backwards; }
+@utility mf-barra { transform-origin: left; animation: mf-barra 700ms cubic-bezier(.2,.8,.2,1) backwards; animation-delay: calc(var(--i, 0) * 45ms + 120ms); }
+@utility mf-cajon { animation: mf-cajon 220ms cubic-bezier(.2,.8,.2,1) both; }
+@utility mf-esqueleto {
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--c-s2) 25%, var(--c-b) 50%, var(--c-s2) 75%) 0 0 / 200% 100%;
+  animation: mf-brillo 1.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; animation-delay: 0ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
+}

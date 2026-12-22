@@ -2,6 +2,7 @@ import { db } from '@/lib/db'
 import { computeClassification } from '@/lib/classification'
 import { NextRequest, NextResponse } from 'next/server'
 import { safeError } from '@/lib/errors'
+import { copiarAnulados } from '@/lib/anulados'
 export const dynamic = 'force-dynamic'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -48,6 +49,10 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     if (/^[0-9]{4}-[0-9]{2}$/.test(String(body.period).trim()) === false) {
       return NextResponse.json({ error: 'period debe tener formato YYYY-MM' }, { status: 400 })
     }
+    const amount = Number(body.amount)
+    if (Number.isFinite(amount) === false || amount <= 0) {
+      return NextResponse.json({ error: 'amount debe ser un numero mayor a 0' }, { status: 400 })
+    }
     const status = body.status === 'pending' ? 'pending' : 'paid'
 
     const prev = await db.execute({ sql: 'SELECT client_id FROM payments WHERE id = ?', args: [id] })
@@ -58,7 +63,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
 
     await db.execute({
       sql: `UPDATE payments SET client_id=?, amount=?, period=?, method=?, status=?, notes=? WHERE id=?`,
-      args: [body.client_id, body.amount, String(body.period).trim(),
+      args: [body.client_id, amount, String(body.period).trim(),
              body.method ?? 'efectivo', status, body.notes ?? '', id],
     })
 
@@ -87,7 +92,11 @@ export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id:
     if (prev.rows[0] == null) {
       return NextResponse.json({ error: 'Pago no encontrado' }, { status: 404 })
     }
-    await db.execute({ sql: 'DELETE FROM payments WHERE id = ?', args: [id] })
+    // Regla: ningun pago se borra sin copiarlo antes. Las dos cosas van juntas o no van.
+    await db.batch([
+      { sql: copiarAnulados('id = ?'), args: ['Eliminado desde el panel', id] },
+      { sql: 'DELETE FROM payments WHERE id = ?', args: [id] },
+    ], 'write')
     const nueva = await reclasificar(prev.rows[0].client_id)
     return NextResponse.json({ success: true, classification: nueva })
   } catch (error) {

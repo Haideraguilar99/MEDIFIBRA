@@ -10,6 +10,7 @@ export type Client = {
   puntos_tv: number
   ip_address: string
   suspension_reason: string
+  precinto?: string
 }
 export type Stats = { total: number; active: number; suspended: number; monthly_income: number }
 export type ClassStat = { classification: string; n: number }
@@ -18,6 +19,6 @@ export type ReportData = {
   byMonth: { month: string; total: number; count: number }[]
   byMethod: { method: string; count: number; total: number }[]
 }
-export type TabKey = 'dashboard' | 'plans' | 'clients' | 'payments' | 'reports' | 'tecnicos' | 'resultados' | 'cobranzas' | 'sin_fecha' | 'precintos' | 'mapa'
+export type TabKey = 'dashboard' | 'plans' | 'clients' | 'payments' | 'reports' | 'tecnicos' | 'resultados' | 'cobranzas' | 'sin_fecha' | 'suspendidos' | 'precintos' | 'mapa'
 /** null = consultando; texto = por que fallo */
 export type EstadoDatos = { ok: boolean | null; hora: string }

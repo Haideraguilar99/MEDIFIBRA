@@ -38,8 +38,8 @@ export const CLASS_CONFIG: Record<
   Classification,
   { bg: string; text: string; border: string; label: string }
 > = {
-  AL_DIA:             { bg: '#0a1f14', text: '#6ee7b7',border:'#047857', label: 'Al dia'               },
-  PROXIMO_PAGAR:      { bg: '#1c1008', text: '#fb923c',border:'#9a3412', label: 'Proximo a pagar'      },
+  AL_DIA:             { bg: '#0a1f14', text: '#6ee7b7',border:'#047857', label: 'Al día'               },
+  PROXIMO_PAGAR:      { bg: '#1c1008', text: '#fb923c',border:'#9a3412', label: 'Próximo a pagar'      },
   RECORDAR_RECIBO:    { bg: '#1a1500', text: '#fbbf24',border:'#92400e', label: 'Enviar recibo'        },
   NOVEDAD_PAGO:       { bg: '#150d24', text: '#a78bfa',border:'#5b21b6', label: 'Novedad de pago'      },
   NO_PAGA_AUTORIZADO: { bg: '#071820', text: '#5eead4',border:'#0f766e', label: 'No paga - autorizado' },
@@ -199,7 +199,7 @@ function fromMora(moraDays: number, payDay: number, ctx: string, conGracia: bool
   }
   if (moraDays >= MORA_GRACIA_DESDE) {
     // v11.1: los dias de gracia son para quien tiene historial de pagos.
-    // Un cliente sin ningun pago registrado nunca pasa a SUSPENDIDO directo.
+    // Un cliente sin ningun pago registrado pasa a SUSPENDIDO directo, sin gracia.
     if (conGracia === false) {
       return {
         classification: 'SUSPENDIDO',
@@ -249,6 +249,15 @@ export function computeClassification(input: ClassificationInput): Classificatio
         classification: 'AL_DIA',
         reason: 'cliente nuevo (alta ' + fmt(created) + ') — primer cobro ciclo ' +
                 addMonthsToPeriod(cycleKey, 1) + ' (dia ' + payDay + ')',
+      }
+    }
+    // v11.3: quien nunca ha pagado y ya debia el ciclo anterior sigue SUSPENDIDO el
+    // dia de pago. Antes volvia a PROXIMO_PAGAR ese dia y a SUSPENDIDO al siguiente.
+    const prevDue = periodDueDate(addMonthsToPeriod(cycleKey, -1), payDay)
+    if (diffDays(today, cycleDue) === 0 && created !== null && created.getTime() < prevDue.getTime()) {
+      return {
+        classification: 'SUSPENDIDO',
+        reason: 'sin ningun pago registrado y debe desde antes del ' + fmt(prevDue) + ' (dia ' + payDay + ')',
       }
     }
     return fromMora(

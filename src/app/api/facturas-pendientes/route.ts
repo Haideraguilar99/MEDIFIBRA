@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { safeError } from '@/lib/errors'
 
 export async function GET(req: Request) {
   try {
@@ -17,7 +18,7 @@ export async function GET(req: Request) {
               ON i.client_id = c.id AND i.period = ?
             WHERE c.status = 'active'
               AND c.dia_pago != ''
-              AND c.classification NOT IN ('RECOGER_EQUIPO','USUARIO_PERDIDO','SUSPENDIDO')
+              AND c.classification NOT IN ('RECOGER_EQUIPO','USUARIO_PERDIDO')
             ORDER BY
               CASE c.dia_pago
                 WHEN '5'  THEN 1 WHEN '10' THEN 2 WHEN '12' THEN 3
@@ -29,6 +30,6 @@ export async function GET(req: Request) {
 
     return NextResponse.json({ clients: result.rows })
   } catch (e) {
-    return NextResponse.json({ error: String(e) }, { status: 500 })
+    return NextResponse.json({ error: safeError(e) }, { status: 500 })
   }
 }

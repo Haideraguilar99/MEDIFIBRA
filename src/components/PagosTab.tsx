@@ -1,6 +1,8 @@
 'use client'
 import { useEffect, useState, useCallback } from 'react'
-import { Search, CheckCircle, DollarSign, ChevronLeft, ChevronRight } from 'lucide-react'
+import { CheckCircle, ChevronLeft, ChevronRight, CreditCard, DollarSign, Receipt } from 'lucide-react'
+import { ErrorCarga, Estado, bIcono, bPrimario, cCampo, cTarjeta } from '@/components/cajas/ui'
+import { Buscador, CabeceraTarjeta, Cargando, Indicador, Titulo, Vacio, orden } from '@/components/panel/ui'
 
 // ============================================================
 // MEDIFIBRA — PagosTab v11.2 (13-dic-2026)
@@ -33,12 +35,6 @@ const NL = String.fromCharCode(10)
 const BOGOTA_OFFSET_MS = 5 * 3600000
 const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
 const MESES_CORTO = ['Ene','Feb','Mar','Abr','May','Jun','Jul','Ago','Sep','Oct','Nov','Dic']
-const CLS_LABEL: Record<string, string> = {
-  AL_DIA: 'Al dia', PROXIMO_PAGAR: 'Proximo a pagar', SUSPENDIDO_TEMP: 'Suspendido temporal',
-  SUSPENDIDO: 'Suspendido', RECOGER_EQUIPO: 'Recoger equipo', SIN_FECHA: 'Sin fecha',
-  NOVEDAD_PAGO: 'Novedad de pago', NO_PAGA_AUTORIZADO: 'No paga - autorizado',
-  INHABILITADO: 'Inhabilitado', USUARIO_PERDIDO: 'Usuario perdido', RECORDAR_RECIBO: 'Enviar recibo',
-}
 
 function fmt(v: number) { return '$' + Number(v || 0).toLocaleString('es-CO') }
 function normalizar(s: string): string {
@@ -82,9 +78,7 @@ function fechaCorta(s: string): string {
   return String(b.getUTCDate()).padStart(2, '0') + '/' + String(b.getUTCMonth() + 1).padStart(2, '0')
 }
 
-export default function PagosTab({ BG, CARD, CARD2, BORDER, TEXT, MUTED }: {
-  BG: string; CARD: string; CARD2: string; BORDER: string; TEXT: string; MUTED: string
-}) {
+export default function PagosTab() {
   const currentPeriod = mesRecibido(new Date().toISOString())
   const [selectedPeriod, setSelectedPeriod] = useState(currentPeriod)
   const [search, setSearch] = useState('')
@@ -102,7 +96,7 @@ export default function PagosTab({ BG, CARD, CARD2, BORDER, TEXT, MUTED }: {
     setLoadingInit(true)
     setLoadError('')
     try {
-      const [rc, rp] = await Promise.all([fetch('/api/clients?limit=600'), fetch('/api/payments')])
+      const [rc, rp] = await Promise.all([fetch('/api/clients?limit=1000'), fetch('/api/payments')])
       if (rc.ok === false || rp.ok === false) {
         setLoadError('No se pudieron cargar los datos (clientes HTTP ' + rc.status +
           ', pagos HTTP ' + rp.status + '). Si dice 401, cierra sesion y vuelve a entrar.')
@@ -198,177 +192,77 @@ export default function PagosTab({ BG, CARD, CARD2, BORDER, TEXT, MUTED }: {
     const isSaving = saving === c.id
     const f = forms[c.id] || { amount: c.plan_value, method: 'efectivo', notes: '' }
     return (
-      <div key={c.id} style={{ backgroundColor: i%2===0?CARD:BG,
-        borderTop: i>0?`1px solid ${BORDER}`:undefined, opacity: isSaving?0.6:1 }}
-        className='px-3 py-3 sm:px-4'>
-        <div className='flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-3'>
-          <div className='flex-1 min-w-0'>
-            <div className='flex items-center gap-2 flex-wrap'>
-              <span className='font-semibold text-sm' style={{color:TEXT}}>{c.name}</span>
-              {pagado && <span className='text-sm px-1.5 py-0.5 rounded-full font-semibold'
-                style={{backgroundColor:'var(--c-oks)',color:'var(--c-ok)'}}>
-                {'Pagado - cubre ' + periodoCorto(pagado.period)}</span>}
-              {pagado && <span className='text-sm px-1.5 py-0.5 rounded-full'
-                style={{backgroundColor:CARD2,color:MUTED,border:`1px solid ${BORDER}`}}>
-                {'Estado: ' + (CLS_LABEL[pagado.classification] ?? pagado.classification)}</span>}
-              {!pagado && alDia && <span className='text-sm px-1.5 py-0.5 rounded-full font-semibold'
-                style={{backgroundColor:'var(--c-oks)',color:'var(--c-ok)'}}>Al dia</span>}
-              {!pagado && !alDia && <span className='text-sm px-1.5 py-0.5 rounded-full'
-                style={{backgroundColor:CARD2,color:MUTED,border:`1px solid ${BORDER}`}}>
-                {CLS_LABEL[c.classification] ?? c.classification}</span>}
-            </div>
-            <div className='flex flex-wrap gap-x-3 mt-0.5 text-sm' style={{color:MUTED}}>
-              <span>{c.cellphone||'-'}</span>
-              <span style={{color:'var(--c-pt)'}}>{c.plan}</span>
-              <span className='font-bold' style={{color:TEXT}}>{fmt(c.plan_value)}</span>
-              {c.incluye_tv>0&&<span>+TV {fmt(c.incluye_tv)}</span>}
-              {c.dia_pago&&<span>Dia {c.dia_pago}</span>}
-            </div>
+      <li key={c.id} style={orden(i)} className={`mf-entra flex flex-col gap-2.5 px-3 py-2.5 lg:flex-row lg:items-center ${isSaving ? 'opacity-60' : ''}`}>
+        <div className='min-w-0 flex-1'>
+          <div className='flex flex-wrap items-center gap-2'>
+            <span className='text-[15px] font-semibold'>{c.name}</span>
+            <Estado cls={pagado ? pagado.classification : c.classification}/>
+            {pagado && <span className='inline-flex h-6 items-center gap-1 rounded-full bg-[var(--c-oks)] px-2 text-[13px] font-semibold text-[var(--c-ok)]'><CheckCircle className='size-3.5'/>Pagado, cubre {periodoCorto(pagado.period)}</span>}
           </div>
-          {!ocultarForm&&(
-            <div className='flex items-center gap-2 flex-wrap'>
-              <input type='number' aria-label={'Valor de '+c.name} value={f.amount}
-                onChange={e=>upd(c.id,'amount',Number(e.target.value))}
-                className='h-10 w-28 text-base rounded-lg px-2 text-right font-bold'
-                style={{backgroundColor:CARD2,border:`1px solid ${BORDER}`,color:TEXT}}/>
-              <select aria-label={'Medio de pago de '+c.name} value={f.method} onChange={e=>upd(c.id,'method',e.target.value)}
-                className='h-10 text-base rounded-lg px-2 capitalize'
-                style={{backgroundColor:CARD2,border:`1px solid ${BORDER}`,color:TEXT}}>
-                {METHODS.map(m=><option key={m} value={m}>{m}</option>)}
-              </select>
-              <input type='text' aria-label={'Observación de '+c.name} value={f.notes} onChange={e=>upd(c.id,'notes',e.target.value)}
-                placeholder='Observación'
-                className='h-10 w-36 text-base rounded-lg px-2'
-                style={{backgroundColor:CARD2,border:`1px solid ${BORDER}`,color:TEXT}}/>
-              <button onClick={()=>registrarPago(c)} disabled={isSaving}
-                className='flex h-10 cursor-pointer items-center gap-1.5 px-4 rounded-lg text-sm font-semibold disabled:opacity-40'
-                style={{backgroundColor:'var(--c-p)',color:'#fff'}}>
-                <CheckCircle className='w-3.5 h-3.5'/>
-                {isSaving?'Guardando...':'Registrar'}
-              </button>
-            </div>
-          )}
+          <p className='mt-0.5 flex flex-wrap gap-x-3 text-[13.5px] tabular-nums text-[var(--c-m)]'>
+            <span>{c.cellphone || 'Sin celular'}</span><span>{c.plan}</span><b className='text-[var(--c-t)]'>{fmt(c.plan_value)}</b>
+            {c.incluye_tv > 0 && <span>Incluye TV {fmt(c.incluye_tv)}</span>}{c.dia_pago && <span>Día {c.dia_pago}</span>}
+          </p>
         </div>
-      </div>
+        {!ocultarForm && (
+          <div className='grid grid-cols-2 gap-2 sm:flex'>
+            <input type='number' inputMode='numeric' aria-label={'Valor de ' + c.name} value={f.amount} onChange={e => upd(c.id, 'amount', Number(e.target.value))} className={`${cCampo} text-right font-semibold tabular-nums sm:!w-28`}/>
+            <select aria-label={'Medio de pago de ' + c.name} value={f.method} onChange={e => upd(c.id, 'method', e.target.value)} className={`${cCampo} capitalize sm:!w-36`}>
+              {METHODS.map(m => <option key={m} value={m}>{m}</option>)}
+            </select>
+            <input type='text' aria-label={'Observación de ' + c.name} value={f.notes} onChange={e => upd(c.id, 'notes', e.target.value)} placeholder='Observación' className={`${cCampo} sm:!w-36`}/>
+            <button type='button' onClick={() => registrarPago(c)} disabled={isSaving} className={bPrimario}><CheckCircle className='size-4'/>{isSaving ? 'Guardando' : 'Registrar'}</button>
+          </div>
+        )}
+      </li>
     )
   }
 
-  if (loadingInit) return (
-    <div className='flex items-center justify-center h-64'>
-      <div className='text-center'>
-        <div className='w-8 h-8 border-2 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-3'/>
-        <p className='text-sm' style={{color:MUTED}}>Cargando...</p>
-      </div>
-    </div>
-  )
+  if (loadingInit) return <div className='space-y-4'><Titulo titulo='Pagos'/><Cargando/></div>
+  if (loadError) return <div className='space-y-4'><Titulo titulo='Pagos'/><ErrorCarga mensaje={loadError} reintentar={() => loadInit()}/></div>
 
-  if (loadError) return (
-    <div className='rounded-xl p-6 max-w-5xl mx-auto text-center' style={{backgroundColor:CARD,border:'1px solid #991b1b'}}>
-      <p className='text-sm font-semibold mb-3' style={{color:'var(--c-er)'}}>{loadError}</p>
-      <button onClick={()=>loadInit()} className='text-sm px-3 py-1.5 rounded-lg font-bold'
-        style={{backgroundColor:CARD2,border:`1px solid ${BORDER}`,color:TEXT}}>Reintentar</button>
-    </div>
-  )
+  const porMetodo = METHODS.map(m => ({ m, total: pagosMes.filter(p => p.method === m).reduce((s, p) => s + Number(p.amount || 0), 0) })).filter(x => x.total > 0).sort((a, b) => b.total - a.total)
 
   return (
     <div className='space-y-4'>
-      <h2 className='text-2xl font-bold tracking-tight'>Pagos</h2>
-      <div className='grid grid-cols-2 gap-3'>
-        <div className='rounded-xl p-4' style={{backgroundColor:CARD,border:`1px solid ${BORDER}`}}>
-          <p className='text-sm' style={{color:MUTED}}>Recibido en {formatPeriodLabel(selectedPeriod)}</p>
-          <p className='text-2xl font-bold mt-1' style={{color:'var(--c-ok)'}}>{fmt(recibidoMes)}</p>
-        </div>
-        <div className='rounded-xl p-4' style={{backgroundColor:CARD,border:`1px solid ${BORDER}`}}>
-          <p className='text-sm' style={{color:MUTED}}>Clientes totales</p>
-          <p className='text-2xl font-bold mt-1' style={{color:TEXT}}>{allClients.length}</p>
-        </div>
+      <Titulo titulo='Pagos' detalle='El sistema aplica cada pago al primer mes que el cliente debe.'/>
+      <div className='grid grid-cols-2 gap-3 lg:grid-cols-3'>
+        <Indicador destacado i={0} titulo={'Recibido en ' + formatPeriodLabel(selectedPeriod)} valor={recibidoMes} formato={fmt} nota={`${pagosMes.length} pagos`} icono={DollarSign}/>
+        <Indicador i={1} titulo='Pago promedio' valor={pagosMes.length ? Math.round(recibidoMes / pagosMes.length) : 0} formato={fmt} nota='Del mes elegido' icono={Receipt}/>
+        <Indicador i={2} titulo='Medio más usado' valor={porMetodo[0]?.total ?? 0} formato={fmt} nota={porMetodo[0] ? porMetodo[0].m.charAt(0).toUpperCase() + porMetodo[0].m.slice(1) : 'Sin pagos'} icono={CreditCard} tono='ok'/>
       </div>
 
-      <div className='rounded-xl p-4' style={{backgroundColor:CARD,border:`1px solid ${BORDER}`}}>
-        <h3 className='text-lg font-bold mb-3' style={{color:TEXT}}>Registrar un pago</h3>
-        <div className='relative'>
-          <Search className='absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4' style={{color:MUTED}}/>
-          <input type='search' aria-label='Buscar cliente' value={search} onChange={e=>setSearch(e.target.value)}
-            placeholder='Buscar cliente por nombre o celular...' autoComplete='off'
-            className='h-11 w-full pl-10 pr-4 rounded-lg text-base'
-            style={{backgroundColor:CARD2,border:`1px solid ${BORDER}`,color:TEXT}}/>
-          {searching&&<div className='absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 border-2 border-blue-500 border-t-transparent rounded-full animate-spin'/>}
-        </div>
-        {search.trim().length>0&&(
-          <div className='mt-3 rounded-xl overflow-hidden' style={{border:`1px solid ${BORDER}`}}>
-            {results.length===0&&!searching
-              ?<p className='text-sm px-4 py-3' style={{color:MUTED}}>Sin resultados</p>
-              :results.map((c,i)=>renderC(c,i))}
-          </div>
-        )}
-        {search.trim().length===0&&(
-          <p className='text-sm mt-2 text-center' style={{color:MUTED}}>
-            Escribe el nombre o celular del cliente para buscar
-          </p>
-        )}
-      </div>
+      <section className={`${cTarjeta} overflow-hidden`}>
+        <CabeceraTarjeta titulo='Registrar un pago' detalle='Busque al cliente y confirme el valor' icono={CheckCircle}/>
+        <div className='p-3'><Buscador texto='Nombre o celular del cliente' valor={search} cambiar={setSearch}/></div>
+        {search.trim().length > 0 && (results.length === 0
+          ? <p className='border-t border-[var(--c-b)] px-4 py-5 text-center text-[15px] text-[var(--c-m)]'>{searching ? 'Buscando' : 'Ningún cliente coincide'}</p>
+          : <ul className='divide-y divide-[var(--c-b)] border-t border-[var(--c-b)]'>{results.map((c, i) => renderC(c, i))}</ul>)}
+      </section>
 
-      <div className='rounded-xl overflow-hidden' style={{border:`1px solid ${BORDER}`}}>
-        <div className='flex items-center justify-between px-4 py-3'
-          style={{backgroundColor:CARD,borderBottom:`1px solid ${BORDER}`}}>
-          <div className='flex items-center gap-2'>
-            <DollarSign className='w-4 h-4' style={{color:'var(--c-ok)'}}/>
-            <span className='text-sm font-bold' style={{color:TEXT}}>
-              Pagos recibidos - {formatPeriodLabel(selectedPeriod)}
-            </span>
-            {!isCurrentMonth&&(
-              <span className='text-sm px-2 py-0.5 rounded-full'
-                style={{backgroundColor:'var(--c-ps)',color:'var(--c-pt)',border:'1px solid var(--c-b)'}}>
-                historial
-              </span>
-            )}
+      <section className={`${cTarjeta} overflow-hidden`}>
+        <CabeceraTarjeta titulo='Pagos recibidos' detalle={formatPeriodLabel(selectedPeriod)}>
+          <div className='flex items-center'>
+            <button type='button' aria-label='Mes anterior' className={bIcono} onClick={() => setSelectedPeriod(p => addMonths(p, -1))}><ChevronLeft className='size-4'/></button>
+            <button type='button' disabled={isCurrentMonth} className={`${bIcono} !w-auto px-2.5 text-[14px] font-semibold`} onClick={() => setSelectedPeriod(currentPeriod)}>Este mes</button>
+            <button type='button' aria-label='Mes siguiente' disabled={isCurrentMonth} className={bIcono} onClick={() => setSelectedPeriod(p => addMonths(p, 1))}><ChevronRight className='size-4'/></button>
           </div>
-          <div className='flex items-center gap-1'>
-            <button type='button' aria-label='Mes anterior' onClick={()=>setSelectedPeriod(p=>addMonths(p,-1))}
-              className='grid size-10 cursor-pointer place-items-center rounded-lg hover:opacity-80'
-              style={{backgroundColor:CARD2,border:`1px solid ${BORDER}`,color:TEXT}}>
-              <ChevronLeft className='w-4 h-4'/>
-            </button>
-            <button
-              onClick={()=>setSelectedPeriod(currentPeriod)}
-              disabled={isCurrentMonth}
-              className='text-sm px-2 py-1 rounded-lg transition-all disabled:opacity-40'
-              style={{backgroundColor:CARD2,border:`1px solid ${BORDER}`,color:TEXT}}>
-              Hoy
-            </button>
-            <button
-              type='button' aria-label='Mes siguiente' onClick={()=>setSelectedPeriod(p=>addMonths(p,1))}
-              disabled={isCurrentMonth}
-              className='grid size-10 cursor-pointer place-items-center rounded-lg hover:opacity-80 disabled:opacity-40'
-              style={{backgroundColor:CARD2,border:`1px solid ${BORDER}`,color:TEXT}}>
-              <ChevronRight className='w-4 h-4'/>
-            </button>
-          </div>
-        </div>
-        {pagosMes.length===0
-          ?<p className='text-sm px-4 py-4 text-center' style={{color:MUTED}}>
-            Sin pagos recibidos en {formatPeriodLabel(selectedPeriod)}
-          </p>
-          :pagosMes.slice(0,50).map((p,i)=>(
-            <div key={p.id} className='flex flex-col gap-0.5 px-4 py-2.5 text-[15px] sm:flex-row sm:items-center sm:justify-between'
-              style={{backgroundColor:i%2===0?CARD:BG,borderTop:i>0?`1px solid ${BORDER}`:undefined}}>
-              <div className='min-w-0 flex-1'>
-                <span className='font-semibold' style={{color:TEXT}}>{p.client_name}</span>
-                <span className='text-sm ml-2' style={{color:MUTED}}>{p.cellphone} · {p.method}</span>
-              </div>
-              <div className='flex-shrink-0 sm:text-right'>
-                <span className='font-bold' style={{color:'var(--c-ok)'}}>{fmt(p.amount)}</span>
-                <span className='text-sm ml-2' style={{color:MUTED}}>{fechaCorta(p.created_at)} · cubre {periodoCorto(p.period)}</span>
-              </div>
-            </div>
-          ))
-        }
-        {pagosMes.length>50&&(
-          <p className='text-sm px-4 py-2 text-center' style={{color:MUTED}}>
-            Mostrando 50 de {pagosMes.length} pagos
-          </p>
+        </CabeceraTarjeta>
+        {pagosMes.length === 0 ? <Vacio icono={Receipt} titulo={'Sin pagos en ' + formatPeriodLabel(selectedPeriod)}/> : (
+          <ul key={selectedPeriod} className='mf-aparece divide-y divide-[var(--c-b)]'>
+            {pagosMes.slice(0, 50).map(p => (
+              <li key={p.id} className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2 text-[15px] transition-colors hover:bg-[var(--c-s2)] md:grid-cols-[minmax(0,1.6fr)_8rem_5rem_9.5rem_7rem]'>
+                <span className='min-w-0'><b className='block truncate font-semibold'>{p.client_name}</b><span className='block text-[13.5px] tabular-nums text-[var(--c-m)]'>{p.cellphone}<span className='md:hidden'> · {fechaCorta(p.created_at)} · cubre {periodoCorto(p.period)}</span></span></span>
+                <span className='hidden capitalize md:block'>{p.method}</span>
+                <span className='hidden tabular-nums text-[var(--c-m)] md:block'>{fechaCorta(p.created_at)}</span>
+                <span className='hidden text-[var(--c-m)] md:block'>Cubre {periodoCorto(p.period)}</span>
+                <b className='text-right tabular-nums text-[var(--c-ok)]'>{fmt(p.amount)}</b>
+              </li>
+            ))}
+          </ul>
         )}
-      </div>
+        {pagosMes.length > 50 && <p className='border-t border-[var(--c-b)] px-4 py-2 text-center text-[13.5px] text-[var(--c-m)]'>Se muestran 50 de {pagosMes.length} pagos</p>}
+      </section>
     </div>
   )
 }

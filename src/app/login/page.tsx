@@ -1,7 +1,10 @@
 'use client'
-import { useState, useEffect, useRef } from 'react'
+import { useState, useEffect } from 'react'
 import { useRouter } from 'next/navigation'
-import { Eye, EyeOff, Lock } from 'lucide-react'
+import NextImage from 'next/image'
+import { Check, Eye, EyeOff, Loader2, Lock } from 'lucide-react'
+import { bIcono, bPrimario, cCampo, tema } from '@/components/cajas/ui'
+import { orden } from '@/components/panel/ui'
 
 const NAME_MAP: Record<string, string> = {
   'MDF.Admin26':   'Ana María Ibarguen',
@@ -34,7 +37,6 @@ export default function LoginPage() {
   const [attempts,     setAttempts]     = useState(0)
   const [lockoutUntil, setLockoutUntil] = useState(0)
   const [countdown,    setCountdown]    = useState(0)
-  const barRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     const g = readGuard()
@@ -84,7 +86,7 @@ export default function LoginPage() {
         writeGuard({ attempts: next, lockoutUntil: until })
         setErrorMsg(
           next >= MAX_ATTEMPTS
-            ? 'Acceso bloqueado 10 minutos por multiples intentos fallidos.'
+            ? 'Acceso bloqueado 10 minutos por múltiples intentos fallidos.'
             : `Credenciales incorrectas. Intento ${next} de ${MAX_ATTEMPTS}.`
         )
       } else {
@@ -92,266 +94,67 @@ export default function LoginPage() {
         const uname = (data.user?.username ?? '') as string
         const dname = NAME_MAP[uname] ?? uname
         setWelcome(`Bienvenida, ${dname}`)
-        if (barRef.current) {
-          barRef.current.style.transition = 'width 1.8s linear'
-          barRef.current.style.width      = '100%'
-        }
-        setTimeout(() => { router.push('/dashboard'); router.refresh() }, 2000)
+        setTimeout(() => { router.push('/dashboard'); router.refresh() }, 900)
       }
     } catch {
-      setErrorMsg('Error de conexion. Verifica tu red.')
+      setErrorMsg('No hay conexión. Revise internet.')
     } finally {
       setLoading(false)
     }
   }
 
   return (
-    <div style={{ display:'flex', minHeight:'100vh', background:'#0c0e14', fontFamily:'var(--font-inter),system-ui,sans-serif' }}>
-      <style>{`
-        @keyframes mfPulse {
-          0%,100%{ opacity:1; text-shadow:0 0 20px rgba(220,38,38,1),0 0 50px rgba(220,38,38,0.4); }
-          50%    { opacity:0.45; text-shadow:0 0 8px rgba(220,38,38,0.3); }
-        }
-        @keyframes popIn {
-          0%  { opacity:0; transform:scale(0.92); }
-          70% { transform:scale(1.02); }
-          100%{ opacity:1; transform:scale(1); }
-        }
-        @keyframes fadeIn {
-          from{ opacity:0; transform:translateY(14px); }
-          to  { opacity:1; transform:translateY(0); }
-        }
-        .mf-pulse{ animation: mfPulse 3.5s ease-in-out infinite; }
-        .pop-in  { animation: popIn   0.38s cubic-bezier(.34,1.56,.64,1) both; }
-        .fade-in { animation: fadeIn  0.45s ease both; }
+    <div style={tema(false)} className="flex min-h-dvh bg-white">
+      <div aria-hidden className="mf-aparece hidden flex-1 bg-cover bg-left lg:block" style={{ backgroundImage: "url('/fondoM.png')" }} />
 
-        .mf-field {
-          width: 100%;
-          padding: 13px 15px;
-          background: #12161f;
-          border: 1px solid #1e2535;
-          border-radius: 8px;
-          color: #e2e8f0;
-          font-size: 15px;
-          font-family: inherit;
-          outline: none;
-          transition: border-color .2s, box-shadow .2s;
-          box-sizing: border-box;
-        }
-        .mf-field:focus {
-          border-color: #4f6ef7;
-          box-shadow: 0 0 0 3px rgba(99,102,241,.15);
-        }
-        .mf-field::placeholder { color: #8491a7; }
-        .mf-field:disabled     { opacity: .4; cursor: not-allowed; }
-        .mf-field-pass         { padding-right: 48px; }
-        @media (max-width: 1023px) {
-          .left-img { display: none !important; }
-          .right-panel { max-width: 100% !important; }
-        }
-        input:-webkit-autofill {
-          -webkit-box-shadow: 0 0 0 100px #12161f inset !important;
-          -webkit-text-fill-color: #e2e8f0 !important;
-        }
-      `}</style>
+      <main className="relative flex w-full flex-col justify-center border-[var(--c-b)] px-6 py-10 sm:px-12 lg:max-w-[440px] lg:border-l lg:shadow-[var(--c-sg)]">
+        <span aria-hidden className="absolute inset-x-0 top-0 flex h-1 lg:hidden"><span className="flex-1 bg-[#1b2a6b]" /><span className="w-1/4 bg-[#c9302c]" /></span>
 
-      {/* ===== IZQUIERDA — fondoM.png ===== */}
-      <div className="left-img" style={{
-        flex: '1 1 0%',
-        backgroundImage: "url('/fondoM.png')",
-        backgroundSize: 'cover',
-        backgroundPosition: 'center left',
-        minHeight: '100vh',
-        alignSelf: 'stretch',
-      }} />
-
-      {/* ===== DERECHA — formulario ===== */}
-      <div style={{
-        width: '100%',
-        maxWidth: '460px',
-        background: '#0c0e14',
-        display: 'flex',
-        flexDirection: 'column',
-        justifyContent: 'center',
-        padding: '48px 52px',
-        boxSizing: 'border-box',
-        position: 'relative',
-        minHeight: '100vh',
-        boxShadow: '-20px 0 80px rgba(0,0,0,.9)',
-      }}>
-
-        {/* Welcome overlay */}
         {welcome && (
-          <div className="pop-in" style={{
-            position: 'absolute', inset: 0, zIndex: 50,
-            background: '#0c0e14',
-            display: 'flex', flexDirection: 'column',
-            alignItems: 'center', justifyContent: 'center',
-            padding: '32px',
-          }}>
-            <div style={{
-              width: 72, height: 72, borderRadius: '50%',
-              background: 'rgba(34,197,94,.07)',
-              border: '2px solid rgba(34,197,94,.25)',
-              display: 'flex', alignItems: 'center', justifyContent: 'center',
-              marginBottom: 20,
-              boxShadow: '0 0 40px rgba(34,197,94,.12)',
-            }}>
-              <svg viewBox="0 0 24 24" style={{width:32,height:32,stroke:'#22c55e',fill:'none',strokeWidth:2.5,strokeLinecap:'round',strokeLinejoin:'round'}}>
-                <polyline points="20 6 9 17 4 12"/>
-              </svg>
-            </div>
-            <p style={{ fontSize: 22, fontWeight: 700, color: '#fff', textAlign: 'center', margin: 0 }}>{welcome}</p>
-            <p style={{ fontSize: 13, color: '#475569', marginTop: 8 }}>Redirigiendo al panel de control...</p>
-            <div style={{ marginTop: 28, height: 3, width: 180, borderRadius: 99, background: '#1e293b', overflow: 'hidden' }}>
-              <div ref={barRef} style={{ height: '100%', width: '0%', borderRadius: 99, background: 'linear-gradient(90deg,#6366f1,#818cf8)' }} />
-            </div>
+          <div role="status" className="mf-aparece absolute inset-0 z-50 flex flex-col items-center justify-center bg-white p-8 text-center">
+            <span className="mf-ventana mb-4 grid size-14 place-items-center rounded-full bg-[var(--c-oks)] text-[var(--c-ok)]"><Check className="size-7" /></span>
+            <p className="text-[20px] font-bold">{welcome}</p>
+            <p className="mt-1 text-[15px] text-[var(--c-m)]">Abriendo el panel</p>
           </div>
         )}
 
-        {/* Contenido del form */}
-        <div className="fade-in">
-
-          {/* Logo */}
-          <div style={{ marginBottom: 28 }}>
-            <div style={{ display:'flex', alignItems:'baseline', lineHeight:1, marginBottom: 6 }}>
-              <span className="mf-pulse" style={{ fontSize:'2.2rem', fontWeight:900, color:'#dc2626', fontFamily:'Inter,sans-serif', letterSpacing:'-0.01em' }}>M</span>
-              <span style={{ fontSize:'2.2rem', fontWeight:900, color:'#fff', fontFamily:'Inter,sans-serif', letterSpacing:'-0.01em' }}>EDI</span>
-              <span className="mf-pulse" style={{ fontSize:'2.2rem', fontWeight:900, color:'#dc2626', fontFamily:'Inter,sans-serif', letterSpacing:'-0.01em' }}>F</span>
-              <span style={{ fontSize:'2.2rem', fontWeight:900, color:'#fff', fontFamily:'Inter,sans-serif', letterSpacing:'-0.01em' }}>IBRA</span>
-            </div>
-            <p style={{ fontSize: 13, color: '#4b5563', margin: '0 0 10px 0', fontWeight: 400 }}>
-              Panel Administrativo · v8.2
-            </p>
-            <div style={{ width: 40, height: 3, borderRadius: 99, background: '#dc2626' }} />
+        <div className="mx-auto w-full max-w-[340px]">
+          <NextImage src="/medifibra_sin_fondo_1050.png" alt="MEDIFIBRA" width={168} height={103} priority className="mf-entra mb-7 lg:hidden" />
+          <div className="mf-entra" style={orden(1)}>
+            <h1 className="text-[26px] font-bold tracking-tight">Ingreso al sistema</h1>
+            <p className="mt-1 text-[15px] text-[var(--c-m)]">Acceso exclusivo para personal autorizado.</p>
           </div>
 
-          {/* Heading */}
-          <div style={{ marginBottom: 28 }}>
-            <h2 style={{ fontSize: 22, fontWeight: 700, color: '#fff', margin: '0 0 6px 0' }}>
-              Ingreso al sistema
-            </h2>
-            <p style={{ fontSize: 14, color: '#4b5563', margin: 0 }}>
-              Acceso exclusivo para personal autorizado.
-            </p>
-          </div>
-
-          {/* Barra intentos */}
           {attempts > 0 && !isLocked && (
-            <div style={{ marginBottom: 18 }}>
-              <div style={{ display:'flex', justifyContent:'space-between', marginBottom: 6 }}>
-                <span style={{ fontSize:11, color:'#6b7280' }}>Intentos fallidos</span>
-                <span style={{ fontSize:11, fontWeight:700, color: attempts >= 4 ? '#ef4444' : '#f97316' }}>
-                  {attempts} / {MAX_ATTEMPTS}
-                </span>
-              </div>
-              <div style={{ display:'flex', gap: 5 }}>
-                {Array.from({ length: MAX_ATTEMPTS }).map((_, i) => (
-                  <div key={i} style={{
-                    flex:1, height: 4, borderRadius: 99,
-                    background: i < attempts ? (attempts >= 4 ? '#ef4444' : '#f97316') : '#1e293b',
-                    transition: 'background .3s',
-                  }} />
-                ))}
-              </div>
+            <div className="mt-5" aria-hidden>
+              <div className="flex gap-1">{Array.from({ length: MAX_ATTEMPTS }).map((_, i) => <span key={i} className={`h-1 flex-1 rounded-full transition-colors ${i < attempts ? 'bg-[var(--c-r)]' : 'bg-[var(--c-b)]'}`} />)}</div>
             </div>
           )}
-
-          {/* Bloqueado */}
           {isLocked && (
-            <div style={{
-              display:'flex', gap:10, padding:'12px 14px', borderRadius:8, marginBottom:18,
-              background:'#1c0505', border:'1px solid #7f1d1d',
-            }}>
-              <Lock size={14} style={{ color:'#ef4444', flexShrink:0, marginTop:2 }} />
-              <div>
-                <p style={{ fontSize:13, fontWeight:700, color:'#ef4444', margin:'0 0 3px 0' }}>Acceso bloqueado</p>
-                <p style={{ fontSize:12, color:'#fca5a5', margin:0 }}>
-                  Intenta de nuevo en <span style={{ fontFamily:'monospace', fontWeight:700, color:'#fff' }}>{fmt(countdown)}</span>
-                </p>
-              </div>
+            <div role="alert" className="mt-5 flex gap-2.5 rounded-lg bg-[var(--c-ers)] px-3 py-2.5 text-[15px] text-[var(--c-er)]">
+              <Lock className="mt-0.5 size-4 shrink-0" />
+              <p><b className="block">Acceso bloqueado</b>Intente de nuevo en <b className="tabular-nums">{fmt(countdown)}</b></p>
             </div>
           )}
+          {errorMsg && !isLocked && <p role="alert" className="mt-3 rounded-lg bg-[var(--c-ers)] px-3 py-2 text-[15px] font-medium text-[var(--c-er)]">{errorMsg}</p>}
 
-          {/* Error */}
-          {errorMsg && !isLocked && (
-            <div style={{
-              fontSize:12, color:'#fca5a5', padding:'10px 14px', borderRadius:8,
-              background:'#1a0707', border:'1px solid #450a0a', marginBottom:18,
-            }}>
-              {errorMsg}
-            </div>
-          )}
-
-          {/* Campos */}
-          <form onSubmit={handleLogin}>
-            <div style={{ marginBottom: 16 }}>
-              <label style={{ display:'block', fontSize:11, fontWeight:600, color:'#6b7280', textTransform:'uppercase', letterSpacing:'0.12em', marginBottom:8 }}>
-                Cedula
-              </label>
-              <input
-                type="text"
-                required
-                autoComplete="username"
-                value={form.username}
-                onChange={e => setForm(f => ({ ...f, username: e.target.value }))}
-                placeholder="Numero de cedula o usuario"
-                disabled={isLocked}
-                className="mf-field"
-              />
-            </div>
-
-            <div style={{ marginBottom: 24 }}>
-              <label style={{ display:'block', fontSize:11, fontWeight:600, color:'#6b7280', textTransform:'uppercase', letterSpacing:'0.12em', marginBottom:8 }}>
-                Contrasena
-              </label>
-              <div style={{ position:'relative' }}>
-                <input
-                  type={showPass ? 'text' : 'password'}
-                  required
-                  autoComplete="current-password"
-                  value={form.password}
-                  onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
-                  placeholder="Contrasena de acceso"
-                  disabled={isLocked}
-                  className="mf-field mf-field-pass"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPass(s => !s)}
-                  style={{ position:'absolute', right:14, top:'50%', transform:'translateY(-50%)', background:'none', border:'none', cursor:'pointer', color:'#4b5563', padding:0, display:'flex' }}
-                >
-                  {showPass ? <EyeOff size={16}/> : <Eye size={16}/>}
-                </button>
-              </div>
-            </div>
-
-            <button
-              type="submit"
-              disabled={loading || isLocked}
-              style={{
-                width:'100%', padding:'14px', borderRadius:8,
-                fontWeight:700, fontSize:15, color:'#fff',
-                border:'none', cursor: isLocked || loading ? 'not-allowed' : 'pointer',
-                background: isLocked ? '#1e293b' : loading ? '#312e81' : 'linear-gradient(135deg,#4338ca,#6366f1)',
-                boxShadow: isLocked || loading ? 'none' : '0 4px 20px rgba(99,102,241,.4)',
-                opacity: isLocked ? 0.5 : 1,
-                transition: 'all .2s',
-                fontFamily: 'inherit',
-                letterSpacing: '0.03em',
-              }}
-            >
-              {loading ? 'Verificando...' : isLocked ? `Bloqueado ${fmt(countdown)}` : 'Ingresar al Sistema'}
+          <form onSubmit={handleLogin} className="mf-entra mt-6 space-y-4" style={orden(2)}>
+            <label className="block text-[15px] font-semibold">Usuario
+              <input type="text" required autoComplete="username" value={form.username} onChange={e => setForm(f => ({ ...f, username: e.target.value }))} disabled={isLocked} className={`${cCampo} mt-1.5 !h-11 font-normal`} />
+            </label>
+            <label className="block text-[15px] font-semibold">Contraseña
+              <span className="relative mt-1.5 block">
+                <input type={showPass ? 'text' : 'password'} required autoComplete="current-password" value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} disabled={isLocked} className={`${cCampo} !h-11 !pr-11 font-normal`} />
+                <button type="button" aria-label={showPass ? 'Ocultar contraseña' : 'Mostrar contraseña'} onClick={() => setShowPass(s => !s)} className={`${bIcono} absolute right-1 top-1`}>{showPass ? <EyeOff className="size-4" /> : <Eye className="size-4" />}</button>
+              </span>
+            </label>
+            <button type="submit" disabled={loading || isLocked} className={`${bPrimario} !h-11 w-full`}>
+              {loading && <Loader2 className="size-4 animate-spin" />}{loading ? 'Verificando' : isLocked ? `Bloqueado ${fmt(countdown)}` : 'Ingresar'}
             </button>
           </form>
-
-          <p style={{ fontSize:13, color:'#374151', marginTop:28, textAlign:'center' }}>
-            Solo personal autorizado — Medifibra S.A.S
-          </p>
+          <p className="mt-8 text-center text-[13.5px] text-[var(--c-m)]">Medifibra S.A.S., NIT 902060057-8</p>
         </div>
-      </div>
-
-
+      </main>
     </div>
   )
 }
