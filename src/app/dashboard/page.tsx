@@ -16,6 +16,7 @@ import { grupoSuspendido } from '@/lib/suspendidos'
 import MenuLateral from '@/components/panel/Menu'
 import Barra from '@/components/panel/Barra'
 import Suspendidos from '@/components/panel/Suspendidos'
+import DepuracionRed from '@/components/panel/DepuracionRed'
 import FichaCliente from '@/components/panel/FichaCliente'
 import FormCliente from '@/components/panel/FormCliente'
 import VentanaWhatsapp from '@/components/panel/VentanaWhatsapp'
@@ -60,6 +61,7 @@ export default function Dashboard() {
   const [estado,  setEstado]  = useState<EstadoDatos>({ ok:null, hora:'' })
   const [tab,     setTab]     = useState<TabKey>('dashboard')
   const [filtros, setFiltros] = useState<Filtros>(SIN_FILTROS)
+  const [casosRed, setCasosRed] = useState(0)
 
   const fetchClients = useCallback(async () => {
     try {
@@ -84,6 +86,13 @@ export default function Dashboard() {
     } catch {}
   }, [])
 
+  const fetchRed = useCallback(async () => {
+    try {
+      const res = await fetch('/api/depuracion-red?conteo=1')
+      if (res.ok) setCasosRed((await res.json()).pendientes ?? 0)
+    } catch {}
+  }, [])
+
   const fetchReports = useCallback(async () => {
     try {
       const res = await fetch('/api/reports')
@@ -94,8 +103,8 @@ export default function Dashboard() {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- el estado cambia al llegar la respuesta
-    fetchClients(); fetchReports(); fetchPlans()
-  }, [fetchClients, fetchReports, fetchPlans])
+    fetchClients(); fetchReports(); fetchPlans(); fetchRed()
+  }, [fetchClients, fetchReports, fetchPlans, fetchRed])
 
   // El tema elegido se conserva en este navegador.
   useEffect(() => {
@@ -151,7 +160,7 @@ export default function Dashboard() {
   const filteredClients = useMemo(() => {
     const q = normalizar(filtros.search)
     return clients.filter(c =>
-      (!q || [c.name, c.cellphone, c.cedula, c.reference, c.neighborhood].some(v => normalizar(v).includes(q)))
+      (!q || [c.name, c.cellphone, c.cedula, c.reference, c.neighborhood, c.ip_address].some(v => normalizar(v).includes(q)))
       && (!filtros.plan   || c.plan === filtros.plan)
       && (!filtros.status || c.status === filtros.status)
       && (!filtros.clase  || c.classification === filtros.clase)
@@ -171,7 +180,7 @@ export default function Dashboard() {
     <div className="min-h-dvh" style={{...tema(dark), backgroundColor:BG}}>
       <Toaster position="top-right" toastOptions={{style:{background:CARD,color:TEXT,border:`1px solid ${BORDER}`,fontSize:15,fontWeight:600,borderRadius:10}}}/>
       <MenuLateral tab={tab} ir={irA} abierto={sidebarOpen} cerrar={()=>setSidebarOpen(false)} contraido={contraido} contraer={contraer} estado={estado}
-        conteos={{ clients:clients.length, sin_fecha:sinFecha.length, suspendidos }}/>
+        conteos={{ clients:clients.length, sin_fecha:sinFecha.length, suspendidos, depuracion:casosRed }}/>
 
       <div className={`flex min-h-dvh min-w-0 flex-col transition-[margin] duration-200 ${contraido?'lg:ml-[68px]':'lg:ml-[272px]'}`}>
         <Barra tab={tab} menuAbierto={sidebarOpen} abrirMenu={()=>setSidebarOpen(true)} inicio={()=>irA('dashboard')} dark={dark} cambiarTema={cambiarTema} salir={handleLogout}
@@ -201,6 +210,7 @@ export default function Dashboard() {
         {tab==='tecnicos'&&(<TecnicosTab/>)}
         {tab==='resultados'&&(<ResultadosTab dark={dark} BG={BG} CARD={CARD} CARD2={CARD2} BORDER={BORDER} TEXT={TEXT} MUTED={MUTED}/>)}
         {tab==='precintos'&&(<PrecintosTab key={tab} dark={dark}/>)}
+        {tab==='depuracion'&&(<DepuracionRed key={tab} clientes={clients} ver={id=>setViewClient(clients.find(c=>c.id===id)??null)} irPagos={()=>irA('payments')} cambio={()=>{fetchClients();fetchRed()}}/>)}
         {tab==='mapa'&&(<MapaTab key={tab} dark={dark}/>)}
         </div>
       </main>

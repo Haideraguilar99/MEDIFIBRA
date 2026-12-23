@@ -1,7 +1,7 @@
 'use client'
 import NextImage from 'next/image'
 import { useState } from 'react'
-import { BarChart2, Calendar, ChevronDown, ChevronsLeft, ChevronsRight, CreditCard, DollarSign, LayoutDashboard, Map as MapIcon, Network, Search, Tag, UserX, Users, Wallet, Wifi, Wrench, X, type LucideIcon } from 'lucide-react'
+import { BarChart2, Calendar, ChevronDown, ChevronsLeft, ChevronsRight, CreditCard, ListChecks, DollarSign, LayoutDashboard, Map as MapIcon, Network, Search, Tag, UserX, Users, Wallet, Wifi, Wrench, X, type LucideIcon } from 'lucide-react'
 import { normalizar } from '@/lib/cajas'
 import type { EstadoDatos, TabKey } from './tipos'
 
@@ -24,6 +24,7 @@ export const GRUPOS: Grupo[] = [
     { key: 'tecnicos', label: 'Técnicos y órdenes', icon: Wrench },
     { key: 'precintos', label: 'Precintos y cajas', icon: Tag },
     { key: 'mapa', label: 'Mapa de zonas', icon: MapIcon },
+    { key: 'depuracion', label: 'Depuración de red', icon: ListChecks, buscar: 'ip mikrotik router inconsistencias corte' },
   ] },
 ]
 const grupoDe = (t: TabKey) => GRUPOS.find(g => g.items.some(i => i.key === t))
@@ -98,7 +99,7 @@ export default function Menu({ tab, ir, abierto, cerrar, contraido, contraer, co
                             <button type="button" aria-current={activo ? 'page' : undefined} onClick={() => navegar(key)}
                               className={`flex h-10 w-full cursor-pointer items-center gap-2 rounded-md px-2.5 text-left text-[15px] transition-colors ${foco} ${activo ? 'bg-[var(--c-ps)] font-semibold text-[var(--c-pt)]' : 'text-[var(--c-m)] hover:bg-[var(--c-s2)] hover:text-[var(--c-t)]'}`}>
                               <span className="flex-1 truncate">{label}</span>
-                              {!!conteos[key] && <span className={`rounded-full px-1.5 text-[12.5px] font-semibold leading-[18px] tabular-nums ${key === 'suspendidos' ? 'bg-[var(--c-rs)] text-[var(--c-er)]' : 'bg-[var(--c-s2)]'}`}>{conteos[key]}</span>}
+                              {!!conteos[key] && <span className={`rounded-full px-1.5 text-[12.5px] font-semibold leading-[18px] tabular-nums ${key === 'suspendidos' || key === 'depuracion' ? 'bg-[var(--c-rs)] text-[var(--c-er)]' : 'bg-[var(--c-s2)]'}`}>{conteos[key]}</span>}
                             </button>
                           </li>
                         )

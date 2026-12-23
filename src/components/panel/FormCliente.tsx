@@ -129,7 +129,7 @@ export default function FormCliente({ form, setForm, plans, editando, guardando,
                 <input type="text" value={form.reference} onChange={e=>setForm(p=>({...p,reference:e.target.value}))} className={cCampo} placeholder="Código de referencia"/>
               </F>
               <F label="IP asignada">
-                <input type="text" value={form.ip_address||''} onChange={e=>setForm(p=>({...p,ip_address:e.target.value}))} className={cCampo} placeholder="Ej: 192.168.1.100"/>
+                <input type="text" value={form.ip_address||''} onChange={e=>setForm(p=>({...p,ip_address:e.target.value}))} className={cCampo} placeholder="Completa, ej: 172.16.50.119"/>
               </F>
 
               {/* ── Clasificación ── */}

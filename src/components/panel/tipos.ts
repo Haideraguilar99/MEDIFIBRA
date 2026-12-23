@@ -19,6 +19,6 @@ export type ReportData = {
   byMonth: { month: string; total: number; count: number }[]
   byMethod: { method: string; count: number; total: number }[]
 }
-export type TabKey = 'dashboard' | 'plans' | 'clients' | 'payments' | 'reports' | 'tecnicos' | 'resultados' | 'cobranzas' | 'sin_fecha' | 'suspendidos' | 'precintos' | 'mapa'
+export type TabKey = 'dashboard' | 'plans' | 'clients' | 'payments' | 'reports' | 'tecnicos' | 'resultados' | 'cobranzas' | 'sin_fecha' | 'suspendidos' | 'precintos' | 'mapa' | 'depuracion'
 /** null = consultando; texto = por que fallo */
 export type EstadoDatos = { ok: boolean | null; hora: string }

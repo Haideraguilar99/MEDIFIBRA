@@ -35,7 +35,7 @@ export default function FichaCliente({ cliente: c, cerrar, editar, whatsapp }: {
         </div>
         {(c.status === 'suspended' || c.status === 'disabled') && <Aviso>{c.status === 'suspended' ? 'Servicio suspendido' : 'Cliente inhabilitado'}{c.suspension_reason && `: ${c.suspension_reason}`}</Aviso>}
         <Bloque titulo="Contacto" datos={[['Cédula', c.cedula], ['Celular', c.cellphone && <Tel n={c.cellphone} />], ['Alternativo', c.telefono_alternativo && <Tel n={c.telefono_alternativo} />], ['Correo', c.email]]} />
-        <Bloque titulo="Instalación" datos={[['Dirección', c.address], ['Referencia', c.punto_referencia], ['Barrio', c.neighborhood], ['Precinto', c.precinto], ['Fecha', c.fecha_instalacion]]} />
+        <Bloque titulo="Instalación" datos={[['Dirección', c.address], ['Referencia', c.punto_referencia], ['Barrio', c.neighborhood], ['Precinto', c.precinto], ['IP', c.ip_address], ['Fecha', c.fecha_instalacion]]} />
         {c.notes && <section><h4 className="mb-1 text-[13.5px] font-semibold text-[var(--c-r)]">Notas</h4><p className="whitespace-pre-wrap text-[15px]">{c.notes}</p></section>}
       </div>
     </Ventana>
