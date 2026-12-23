@@ -1,5 +1,5 @@
 // Fondos del mapa y relieve 3D. Este archivo es identico en el panel y en el portal de tecnicos.
-import { addProtocol, type Map as Mapa, type StyleSpecification } from 'maplibre-gl'
+import { addProtocol, type Map as Mapa, type RasterDEMTileSource, type StyleSpecification } from 'maplibre-gl'
 
 const GEOMEDELLIN = 'https://www.medellin.gov.co/servidormapas/rest/services'
 // Ortofoto oficial de la Alcaldia (10 cm por pixel en zona urbana), licencia CC BY-SA 4.0.
@@ -53,14 +53,65 @@ async function bajar(url: string, signal: AbortSignal) {
   return r
 }
 
+/** Pixeles RGBA de una imagen. VideoFrame los entrega exactos; el lienzo no siempre (ver sinPicos). */
+async function pixeles(im: ImageBitmap): Promise<Uint8ClampedArray> {
+  const w = im.width, h = im.height
+  if (typeof VideoFrame !== 'undefined') {
+    const v = new VideoFrame(im, { timestamp: 0 })
+    try {
+      const f = v.format
+      if (f && /^(RGB|BGR)/.test(f)) {
+        const d = new Uint8ClampedArray(w * h * 4)
+        await v.copyTo(d, { rect: { x: 0, y: 0, width: w, height: h }, layout: [{ offset: 0, stride: w * 4 }] })
+        if (f.startsWith('BGR')) for (let i = 0; i < d.length; i += 4) { const t = d[i]; d[i] = d[i + 2]; d[i + 2] = t }
+        return d
+      }
+    } catch { /* se intenta con el lienzo */ } finally { v.close() }
+  }
+  const c = document.createElement('canvas')
+  c.width = w; c.height = h
+  const g = c.getContext('2d', { willReadFrequently: true })
+  if (!g) throw new Error('Sin lienzo para el relieve')
+  g.drawImage(im, 0, 0)
+  return g.getImageData(0, 0, w, h).data
+}
+
+/** Quita puntos sueltos a mas de 100 m de sus cuatro vecinos: en el terreno real no existen. */
+function sinPicos(a: Float32Array, w: number, h: number) {
+  const o = a.slice()
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = y * w + x, v = [x > 0 ? o[i - 1] : o[i + 1], x < w - 1 ? o[i + 1] : o[i - 1], y > 0 ? o[i - w] : o[i + w], y < h - 1 ? o[i + w] : o[i - w]].sort((p, q) => p - q)
+    const m = (v[1] + v[2]) / 2
+    if (Math.abs(o[i] - m) > 100) a[i] = m
+  }
+  return a
+}
+
 /** Elevacion mundial recortada a la tesela pedida (solo existe hasta el nivel 12). */
-async function pintarMundial(g: CanvasRenderingContext2D, z: number, x: number, y: number, signal: AbortSignal) {
-  const k = Math.max(0, z - 12), q = 2 ** k, lado = 512 / q
+async function alturasMundiales(z: number, x: number, y: number, signal: AbortSignal) {
+  const k = Math.max(0, z - 12), q = 2 ** k
   const b = await (await bajar(`${ELEVACION_MUNDIAL}/${z - k}/${x >> k}/${y >> k}.webp`, signal)).blob()
   const im = await createImageBitmap(b, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' })
-  g.imageSmoothingEnabled = false
-  g.drawImage(im, (x % q) * lado, (y % q) * lado, lado, lado, 0, 0, N, N)
+  const w = im.width, h = im.height
+  const d = await pixeles(im)
   im.close()
+  const m = new Float32Array(w * h)
+  for (let i = 0; i < m.length; i++) m[i] = d[i * 4] * 256 + d[i * 4 + 1] + d[i * 4 + 2] / 256 - 32768
+  sinPicos(m, w, h)
+  // Interpolado: el dato es de 30 m y sin esto se ven escalones al acercarse.
+  const r = new Float32Array(N * N)
+  const eje = (n: number, desde: number, largo: number) => {
+    const p = Math.min(largo - 1, Math.max(0, (desde + (n + 0.5) / N) * (largo / q) - 0.5)), a = Math.floor(p)
+    return [a, Math.min(largo - 1, a + 1), p - a]
+  }
+  for (let f = 0; f < N; f++) {
+    const [y0, y1, ty] = eje(f, y % q, h)
+    for (let c = 0; c < N; c++) {
+      const [x0, x1, tx] = eje(c, x % q, w)
+      r[f * N + c] = (m[y0 * w + x0] * (1 - tx) + m[y0 * w + x1] * tx) * (1 - ty) + (m[y1 * w + x0] * (1 - tx) + m[y1 * w + x1] * tx) * ty
+    }
+  }
+  return r
 }
 
 async function alturasMedellin(z: number, x: number, y: number, signal: AbortSignal) {
@@ -71,33 +122,36 @@ async function alturasMedellin(z: number, x: number, y: number, signal: AbortSig
   return new Float32Array(b, 0, N * N)
 }
 
+/** Alturas en el formato terrarium, con el borde de 2 pixeles que espera MapLibre. */
+function codificar(a: Float32Array): ImageData {
+  const L = N + 4, d = new Uint8ClampedArray(L * L * 4)
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const t = a[y * N + x] + 32768, j = ((y + 2) * L + x + 2) * 4
+    d[j] = t >> 8; d[j + 1] = t & 255; d[j + 2] = (t % 1) * 256; d[j + 3] = 255
+  }
+  return new ImageData(d, L, L)
+}
+
+// Brave y Firefox con proteccion contra rastreo alteran lo que se lee de un lienzo. Un solo bit
+// en el rojo son 256 m: se veian picos en el mapa 3D. Por eso las alturas nunca pasan por una
+// imagen: el protocolo entrega un <img> vacio como ficha y la fuente recibe los datos de aqui.
+const listas = new WeakMap<object, ImageData>()
 let registrado = false
-/** Protocolo propio: une las dos fuentes y las entrega en el formato que entiende MapLibre. */
+/** Protocolo propio: une las dos fuentes de elevacion. */
 export function registrarRelieve() {
   if (registrado) return
   registrado = true
   addProtocol('relieve', async (p, { signal }) => {
     const [z, x, y] = p.url.slice('relieve://'.length).split('/').map(Number)
-    const c = document.createElement('canvas')
-    c.width = c.height = N
-    const g = c.getContext('2d', { willReadFrequently: true })
-    if (!g) throw new Error('Sin lienzo para el relieve')
-    const [mundial, local] = await Promise.allSettled([pintarMundial(g, z, x, y, signal), z >= 13 ? alturasMedellin(z, x, y, signal) : Promise.resolve(null)])
-    const alturas = local.status === 'fulfilled' ? local.value : null
-    if (mundial.status === 'rejected' && !alturas) throw mundial.reason
-    if (alturas) {
-      const d = g.getImageData(0, 0, N, N)
-      for (let i = 0; i < alturas.length; i++) {
-        const h = alturas[i]
-        if (h > 500 && h < 5000) { // fuera de Medellin llega un valor vacio
-          const t = h + 32768, j = i * 4
-          d.data[j] = t >> 8; d.data[j + 1] = t & 255; d.data[j + 2] = (t % 1) * 256; d.data[j + 3] = 255
-        }
-      }
-      g.putImageData(d, 0, 0)
-    }
-    const png = await new Promise<Blob>((ok, mal) => c.toBlob(b => (b ? ok(b) : mal(new Error('Relieve'))), 'image/png'))
-    return { data: await png.arrayBuffer() }
+    const [mundial, local] = await Promise.allSettled([alturasMundiales(z, x, y, signal), z >= 13 ? alturasMedellin(z, x, y, signal) : Promise.resolve(null)])
+    const alturas = mundial.status === 'fulfilled' ? mundial.value : new Float32Array(N * N)
+    const propias = local.status === 'fulfilled' ? local.value : null
+    if (mundial.status === 'rejected' && !propias) throw mundial.reason
+    // Fuera de Medellin llega un valor vacio: ahi queda la mundial.
+    if (propias) for (let i = 0; i < propias.length; i++) if (propias[i] > 500 && propias[i] < 5000) alturas[i] = propias[i]
+    const ficha = new Image(N, N)
+    listas.set(ficha, codificar(alturas))
+    return { data: ficha }
   })
 }
 
@@ -106,6 +160,11 @@ export function ponerRelieve(m: Mapa, activo: boolean) {
   if (!activo) { m.setTerrain(null); return }
   if (!m.getSource('relieve')) {
     m.addSource('relieve', { type: 'raster-dem', tiles: ['relieve://{z}/{x}/{y}'], tileSize: N, encoding: 'terrarium', maxzoom: 16, attribution: CREDITO_RELIEVE })
+    const fuente = m.getSource<RasterDEMTileSource>('relieve')
+    if (fuente) {
+      const original = fuente.readImageNow.bind(fuente)
+      fuente.readImageNow = async im => listas.get(im) ?? original(im)
+    }
   }
   m.setTerrain({ source: 'relieve', exaggeration: 1 })
   m.setSky({ 'sky-color': '#5b9bd5', 'horizon-color': '#dbe9f5', 'fog-color': '#dbe9f5', 'sky-horizon-blend': 0.6, 'horizon-fog-blend': 0.6, 'fog-ground-blend': 0.85 })

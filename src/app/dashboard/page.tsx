@@ -16,6 +16,7 @@ import { grupoSuspendido } from '@/lib/suspendidos'
 import MenuLateral from '@/components/panel/Menu'
 import Barra from '@/components/panel/Barra'
 import Suspendidos from '@/components/panel/Suspendidos'
+import RecogerEquipo from '@/components/panel/RecogerEquipo'
 import DepuracionRed from '@/components/panel/DepuracionRed'
 import FichaCliente from '@/components/panel/FichaCliente'
 import FormCliente from '@/components/panel/FormCliente'
@@ -167,6 +168,7 @@ export default function Dashboard() {
       && (!filtros.dia    || (filtros.dia==='sin_definir' ? !c.dia_pago : c.dia_pago===filtros.dia)))
   }, [clients, filtros])
   const suspendidos = useMemo(() => clients.filter(c => grupoSuspendido(c.status, c.classification)).length, [clients])
+  const recoger = useMemo(() => clients.filter(c => c.classification==='RECOGER_EQUIPO').length, [clients])
   const sinFecha = useMemo(() => clients.filter(c => c.classification==='SIN_FECHA'), [clients])
   const cargando = estado.ok === null
   const nuevoCliente = () => { setEditClient(null); setForm(EMPTY_CLIENT); setErrorForm(''); setShowModal(true) }
@@ -180,7 +182,7 @@ export default function Dashboard() {
     <div className="min-h-dvh" style={{...tema(dark), backgroundColor:BG}}>
       <Toaster position="top-right" toastOptions={{style:{background:CARD,color:TEXT,border:`1px solid ${BORDER}`,fontSize:15,fontWeight:600,borderRadius:10}}}/>
       <MenuLateral tab={tab} ir={irA} abierto={sidebarOpen} cerrar={()=>setSidebarOpen(false)} contraido={contraido} contraer={contraer} estado={estado}
-        conteos={{ clients:clients.length, sin_fecha:sinFecha.length, suspendidos, depuracion:casosRed }}/>
+        conteos={{ clients:clients.length, sin_fecha:sinFecha.length, suspendidos, recoger, depuracion:casosRed }}/>
 
       <div className={`flex min-h-dvh min-w-0 flex-col transition-[margin] duration-200 ${contraido?'lg:ml-[68px]':'lg:ml-[272px]'}`}>
         <Barra tab={tab} menuAbierto={sidebarOpen} abrirMenu={()=>setSidebarOpen(true)} inicio={()=>irA('dashboard')} dark={dark} cambiarTema={cambiarTema} salir={handleLogout}
@@ -203,6 +205,7 @@ export default function Dashboard() {
         {tab==='clients'&&(<Clientes clientes={clients} filtrados={filteredClients} filtros={filtros} filtrar={f=>setFiltros(p=>({...p,...f}))} clases={classStats} planes={plans} cargando={cargando}
           colorPlan={getPlanColor} nuevo={nuevoCliente} ver={setViewClient} editar={openEditClient} whatsapp={setWAClient} eliminar={handleDeleteClient}/>)}
         {tab==='suspendidos'&&(<Suspendidos ver={id=>setViewClient(clients.find(c=>c.id===id)??null)}/>)}
+        {tab==='recoger'&&(<RecogerEquipo ver={id=>setViewClient(clients.find(c=>c.id===id)??null)} editar={id=>{const c=clients.find(x=>x.id===id);if(c)openEditClient(c)}} whatsapp={id=>setWAClient(clients.find(c=>c.id===id)??null)} irOrdenes={()=>irA('tecnicos')}/>)}
         {tab==='sin_fecha'&&(<SinFecha clientes={sinFecha} colorPlan={getPlanColor} ver={setViewClient} editar={openEditClient} whatsapp={setWAClient}/>)}
         {tab==='payments'&&(<PagosTab key={tab}/>)}
         {tab==='cobranzas'&&(<CobranzasTab key={tab}/>)}
