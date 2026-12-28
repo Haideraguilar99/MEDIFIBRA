@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
+import { SISTEMA, movimiento } from '@/lib/movimientos-server'
 
 // ─── Autenticación ───────────────────────────────────────────────────────────
 // Solo Bearer CRON_SECRET — sin opción cookie para evitar escalada de privilegios
@@ -119,7 +120,8 @@ export async function GET(req: NextRequest) {
               WHERE period = ? AND status = 'pending' AND archived = 0`,
         args: [previousPeriod],
       },
-    ])
+      movimiento({ categoria: 'sistema', accion: 'corte_mensual', titulo: 'Corte mensual', detalle: `Pagos del ciclo ${previousPeriod} archivados`, quien: SISTEMA }),
+    ], 'write')
 
     // 7. Extraer filas afectadas de cada operación del batch
     const archivedPaid    = Number(batchResult[0]?.rowsAffected ?? 0)

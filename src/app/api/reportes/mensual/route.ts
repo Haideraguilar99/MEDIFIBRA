@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
 import ExcelJS from 'exceljs'
+import { GRUPO_MEDIO, grupoMedio, type GrupoMedio } from '@/lib/medios'
 import path from 'path'
 import fs from 'fs'
 
@@ -338,6 +339,25 @@ export async function GET(req: NextRequest) {
       color:{argb: data.total > 0 ? C.green : C.text} }
     tc.fill = { type:'pattern', pattern:'solid', fgColor:{argb:bg} }
     tc.alignment = { horizontal:'right', vertical:'middle' }
+    mr++
+  }
+
+  // Subtotales: efectivo aparte de transferencia. "Sin clasificar" solo sale si hay.
+  for (const g of ['efectivo', 'transferencia', 'otros'] as GrupoMedio[]) {
+    const suyos = pagosRes.rows.filter(r => grupoMedio(r.method) === g)
+    if (g === 'otros' && !suyos.length) continue
+    ws1.getRow(mr).height = 26
+    ws1.mergeCells(`B${mr}:C${mr}`)
+    ws1.getCell(`B${mr}`).value = `Total ${GRUPO_MEDIO[g].toLowerCase()}`
+    ws1.getCell(`D${mr}`).value = suyos.reduce((s, r) => s + Number(r.count ?? 0), 0)
+    ws1.getCell(`E${mr}`).value = suyos.reduce((s, r) => s + Number(r.total ?? 0), 0)
+    ws1.getCell(`E${mr}`).numFmt = '"$"#,##0'
+    ;['B','C','D','E'].forEach((col, i) => {
+      const cell = ws1.getCell(`${col}${mr}`)
+      cell.font = { bold:true, size:11, color:{argb:C.headerBg} }
+      cell.fill = { type:'pattern', pattern:'solid', fgColor:{argb:C.rowBlue} }
+      cell.alignment = { horizontal: i < 2 ? 'left':'right', vertical:'middle' }
+    })
     mr++
   }
 

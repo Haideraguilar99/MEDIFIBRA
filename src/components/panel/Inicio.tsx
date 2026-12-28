@@ -82,10 +82,14 @@ export default function Inicio({ stats, clases, clientes, suspendidos, reportes,
               {meses.map((m, i) => (
                 <li key={m.month} className="grid grid-cols-[4.8rem_minmax(0,1fr)_7rem] items-center gap-3 text-[15px]">
                   <span className="text-[var(--c-m)]">{MESES[Number(m.month.slice(5)) - 1]} {m.month.slice(0, 4)}</span>
-                  <span className="h-2 overflow-hidden rounded-full bg-[var(--c-s2)]"><span className={`mf-barra block h-full rounded-full ${i === meses.length - 1 ? 'bg-[var(--c-r)]' : 'bg-[var(--c-p)]'}`} style={{ ...orden(i), width: `${(Number(m.total) / mayor) * 100}%` }} /></span>
-                  <b className="text-right tabular-nums" title={`${m.count} pagos`}>{formatCurrency(Number(m.total))}</b>
+                  <span className="h-2.5 overflow-hidden rounded-full bg-[var(--c-s2)]"><span className="mf-barra flex h-full" style={orden(i)}>
+                    <span className="bg-[#16a34a]" style={{ width: `${(Number(m.efectivo) / mayor) * 100}%` }} /><span className="bg-[var(--c-p)]" style={{ width: `${(Number(m.transferencia) / mayor) * 100}%` }} /><span className="bg-[#d97706]" style={{ width: `${((Number(m.total) - Number(m.efectivo) - Number(m.transferencia)) / mayor) * 100}%` }} /></span></span>
+                  <b className="text-right tabular-nums" title={`${m.count} pagos. Efectivo ${formatCurrency(Number(m.efectivo))}, transferencia ${formatCurrency(Number(m.transferencia))}`}>{formatCurrency(Number(m.total))}</b>
                 </li>
               ))}
+              {!!meses.length && <li className="flex flex-wrap gap-x-5 gap-y-1 border-t border-[var(--c-b)] pt-2.5 text-[13.5px] text-[var(--c-m)]">
+                {([['Efectivo', '#16a34a'], ['Transferencia', 'var(--c-p)'], ...(meses.some(m => Number(m.total) > Number(m.efectivo) + Number(m.transferencia)) ? [['Sin clasificar', '#d97706']] : [])] as const).map(([t, c]) => <span key={t} className="inline-flex items-center gap-1.5"><span aria-hidden className="size-2.5 rounded-sm" style={{ backgroundColor: c }} />{t}</span>)}
+              </li>}
               {!meses.length && <li className="py-4 text-center text-[15px] text-[var(--c-m)]">{reportes ? 'Aún no hay pagos registrados' : 'Cargando'}</li>}
             </ul>
           </section>

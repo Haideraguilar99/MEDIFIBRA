@@ -1,8 +1,9 @@
 'use client'
 import { useEffect, useState, useCallback } from 'react'
-import { CheckCircle, ChevronLeft, ChevronRight, CreditCard, DollarSign, Receipt } from 'lucide-react'
-import { ErrorCarga, Estado, bIcono, bPrimario, cCampo, cTarjeta } from '@/components/cajas/ui'
-import { Buscador, CabeceraTarjeta, Cargando, Indicador, Titulo, Vacio, orden } from '@/components/panel/ui'
+import { Banknote, CheckCircle, ChevronLeft, ChevronRight, DollarSign, Landmark, Receipt } from 'lucide-react'
+import { Aviso, ErrorCarga, Estado, bIcono, bPrimario, cCampo, cTarjeta } from '@/components/cajas/ui'
+import { Buscador, CabeceraTarjeta, Cargando, Indicador, Segmentos, Titulo, Vacio, orden } from '@/components/panel/ui'
+import { GRUPO_MEDIO, MEDIOS, grupoMedio, nombreMedio, type GrupoMedio } from '@/lib/medios'
 
 // ============================================================
 // MEDIFIBRA — PagosTab v11.2 (13-dic-2026)
@@ -30,7 +31,6 @@ type RespuestaPago = {
 }
 type Pagado = { period: string; classification: string }
 
-const METHODS = ['efectivo','bancolombia','bre-b','nequi']
 const NL = String.fromCharCode(10)
 const BOGOTA_OFFSET_MS = 5 * 3600000
 const MESES = ['Enero','Febrero','Marzo','Abril','Mayo','Junio','Julio','Agosto','Septiembre','Octubre','Noviembre','Diciembre']
@@ -82,6 +82,7 @@ export default function PagosTab() {
   const currentPeriod = mesRecibido(new Date().toISOString())
   const [selectedPeriod, setSelectedPeriod] = useState(currentPeriod)
   const [search, setSearch] = useState('')
+  const [grupo, setGrupo] = useState<'todos' | GrupoMedio>('todos')
   const [results, setResults] = useState<Cliente[]>([])
   const [allClients, setAllClients] = useState<Cliente[]>([])
   const [searching, setSearching] = useState(false)
@@ -207,8 +208,8 @@ export default function PagosTab() {
         {!ocultarForm && (
           <div className='grid grid-cols-2 gap-2 sm:flex'>
             <input type='number' inputMode='numeric' aria-label={'Valor de ' + c.name} value={f.amount} onChange={e => upd(c.id, 'amount', Number(e.target.value))} className={`${cCampo} text-right font-semibold tabular-nums sm:!w-28`}/>
-            <select aria-label={'Medio de pago de ' + c.name} value={f.method} onChange={e => upd(c.id, 'method', e.target.value)} className={`${cCampo} capitalize sm:!w-36`}>
-              {METHODS.map(m => <option key={m} value={m}>{m}</option>)}
+            <select aria-label={'Medio de pago de ' + c.name} value={f.method} onChange={e => upd(c.id, 'method', e.target.value)} className={`${cCampo} sm:!w-36`}>
+              {MEDIOS.map(m => <option key={m} value={m}>{nombreMedio(m)}</option>)}
             </select>
             <input type='text' aria-label={'Observación de ' + c.name} value={f.notes} onChange={e => upd(c.id, 'notes', e.target.value)} placeholder='Observación' className={`${cCampo} sm:!w-36`}/>
             <button type='button' onClick={() => registrarPago(c)} disabled={isSaving} className={bPrimario}><CheckCircle className='size-4'/>{isSaving ? 'Guardando' : 'Registrar'}</button>
@@ -221,16 +222,31 @@ export default function PagosTab() {
   if (loadingInit) return <div className='space-y-4'><Titulo titulo='Pagos'/><Cargando/></div>
   if (loadError) return <div className='space-y-4'><Titulo titulo='Pagos'/><ErrorCarga mensaje={loadError} reintentar={() => loadInit()}/></div>
 
-  const porMetodo = METHODS.map(m => ({ m, total: pagosMes.filter(p => p.method === m).reduce((s, p) => s + Number(p.amount || 0), 0) })).filter(x => x.total > 0).sort((a, b) => b.total - a.total)
+  const hoy = fechaCorta(new Date().toISOString())
+  const suma = (l: PagoReciente[]) => l.reduce((s, p) => s + Number(p.amount || 0), 0)
+  const de = (g: GrupoMedio) => pagosMes.filter(p => grupoMedio(p.method) === g)
+  const efectivo = de('efectivo'), transferencia = de('transferencia'), otros = de('otros')
+  const notaDe = (l: PagoReciente[]) => `${l.length} ${l.length === 1 ? 'pago' : 'pagos'}${isCurrentMonth ? `, hoy ${fmt(suma(l.filter(p => fechaCorta(p.created_at) === hoy)))}` : ''}`
+  // Cada banco por separado. Un medio que no este en la lista tambien se muestra.
+  const bancos = [...new Set([...transferencia, ...otros].map(p => nombreMedio(p.method)))]
+    .map(m => { const l = [...transferencia, ...otros].filter(p => nombreMedio(p.method) === m); return { m, n: l.length, total: suma(l) } }).sort((x, y) => y.total - x.total)
+  const vista = grupo === 'otros' && !otros.length ? 'todos' : grupo
+  const lista = vista === 'todos' ? pagosMes : de(vista)
 
   return (
     <div className='space-y-4'>
       <Titulo titulo='Pagos' detalle='El sistema aplica cada pago al primer mes que el cliente debe.'/>
-      <div className='grid grid-cols-2 gap-3 lg:grid-cols-3'>
+      <div className='grid grid-cols-2 gap-3 max-lg:[&>:first-child]:col-span-2 lg:grid-cols-3'>
         <Indicador destacado i={0} titulo={'Recibido en ' + formatPeriodLabel(selectedPeriod)} valor={recibidoMes} formato={fmt} nota={`${pagosMes.length} pagos`} icono={DollarSign}/>
-        <Indicador i={1} titulo='Pago promedio' valor={pagosMes.length ? Math.round(recibidoMes / pagosMes.length) : 0} formato={fmt} nota='Del mes elegido' icono={Receipt}/>
-        <Indicador i={2} titulo='Medio más usado' valor={porMetodo[0]?.total ?? 0} formato={fmt} nota={porMetodo[0] ? porMetodo[0].m.charAt(0).toUpperCase() + porMetodo[0].m.slice(1) : 'Sin pagos'} icono={CreditCard} tono='ok'/>
+        <Indicador i={1} titulo='Efectivo' valor={suma(efectivo)} formato={fmt} nota={notaDe(efectivo)} icono={Banknote} tono='ok' ir={() => setGrupo('efectivo')}/>
+        <Indicador i={2} titulo='Transferencia' valor={suma(transferencia)} formato={fmt} nota={notaDe(transferencia)} icono={Landmark} ir={() => setGrupo('transferencia')}/>
       </div>
+      {bancos.length > 0 && (
+        <section aria-label='Transferencias por banco' className={`${cTarjeta} flex flex-wrap gap-x-8 gap-y-2 px-4 py-3 text-[15px]`}>
+          {bancos.map(b => <p key={b.m}><span className='text-[var(--c-m)]'>{b.m} ({b.n})</span> <b className='tabular-nums'>{fmt(b.total)}</b></p>)}
+        </section>
+      )}
+      {otros.length > 0 && <Aviso tipo='av'>Hay {otros.length} {otros.length === 1 ? 'pago' : 'pagos'} por {fmt(suma(otros))} con un medio sin clasificar. No suman en efectivo ni en transferencia.</Aviso>}
 
       <section className={`${cTarjeta} overflow-hidden`}>
         <CabeceraTarjeta titulo='Registrar un pago' detalle='Busque al cliente y confirme el valor' icono={CheckCircle}/>
@@ -248,12 +264,15 @@ export default function PagosTab() {
             <button type='button' aria-label='Mes siguiente' disabled={isCurrentMonth} className={bIcono} onClick={() => setSelectedPeriod(p => addMonths(p, 1))}><ChevronRight className='size-4'/></button>
           </div>
         </CabeceraTarjeta>
-        {pagosMes.length === 0 ? <Vacio icono={Receipt} titulo={'Sin pagos en ' + formatPeriodLabel(selectedPeriod)}/> : (
-          <ul key={selectedPeriod} className='mf-aparece divide-y divide-[var(--c-b)]'>
-            {pagosMes.slice(0, 50).map(p => (
+        <div className='border-b border-[var(--c-b)] p-3'>
+          <Segmentos nombre='Medio de pago' valor={vista} cambiar={setGrupo} opciones={[{ valor: 'todos', texto: 'Todos', n: pagosMes.length }, { valor: 'efectivo', texto: 'Efectivo', n: efectivo.length }, { valor: 'transferencia', texto: 'Transferencia', n: transferencia.length }, ...(otros.length ? [{ valor: 'otros' as const, texto: GRUPO_MEDIO.otros, n: otros.length }] : [])]}/>
+        </div>
+        {lista.length === 0 ? <Vacio icono={Receipt} titulo={(vista === 'todos' ? 'Sin pagos' : 'Sin pagos en ' + GRUPO_MEDIO[vista].toLowerCase()) + ' en ' + formatPeriodLabel(selectedPeriod)}/> : (
+          <ul key={selectedPeriod + vista} className='mf-aparece divide-y divide-[var(--c-b)]'>
+            {lista.slice(0, 50).map(p => (
               <li key={p.id} className='grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-4 py-2 text-[15px] transition-colors hover:bg-[var(--c-s2)] md:grid-cols-[minmax(0,1.6fr)_8rem_5rem_9.5rem_7rem]'>
-                <span className='min-w-0'><b className='block truncate font-semibold'>{p.client_name}</b><span className='block text-[13.5px] tabular-nums text-[var(--c-m)]'>{p.cellphone}<span className='md:hidden'> · {fechaCorta(p.created_at)} · cubre {periodoCorto(p.period)}</span></span></span>
-                <span className='hidden capitalize md:block'>{p.method}</span>
+                <span className='min-w-0'><b className='block truncate font-semibold'>{p.client_name}</b><span className='block text-[13.5px] tabular-nums text-[var(--c-m)]'>{p.cellphone}<span className='md:hidden'> · {nombreMedio(p.method)} · {fechaCorta(p.created_at)} · cubre {periodoCorto(p.period)}</span></span></span>
+                <span className='hidden md:block'>{nombreMedio(p.method)}</span>
                 <span className='hidden tabular-nums text-[var(--c-m)] md:block'>{fechaCorta(p.created_at)}</span>
                 <span className='hidden text-[var(--c-m)] md:block'>Cubre {periodoCorto(p.period)}</span>
                 <b className='text-right tabular-nums text-[var(--c-ok)]'>{fmt(p.amount)}</b>
@@ -261,7 +280,7 @@ export default function PagosTab() {
             ))}
           </ul>
         )}
-        {pagosMes.length > 50 && <p className='border-t border-[var(--c-b)] px-4 py-2 text-center text-[13.5px] text-[var(--c-m)]'>Se muestran 50 de {pagosMes.length} pagos</p>}
+        {lista.length > 50 && <p className='border-t border-[var(--c-b)] px-4 py-2 text-center text-[13.5px] text-[var(--c-m)]'>Se muestran 50 de {lista.length} pagos. Los totales de arriba cuentan todos.</p>}
       </section>
     </div>
   )

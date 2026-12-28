@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server'
+import { pesos } from '@/lib/movimientos'
 
 export async function GET(req: Request) {
   try {
@@ -38,6 +40,8 @@ export async function GET(req: Request) {
 
 export async function POST(req: Request) {
   try {
+    const quien = await quienOficina()
+    if (!quien) return sinSesion()
     const body = await req.json()
     const { client_id, period, amount, due_date, plan, plan_value, incluye_tv, notes, method } = body
     if (!client_id || !period || !amount || !due_date)
@@ -46,11 +50,13 @@ export async function POST(req: Request) {
     const now = new Date()
     const invoice_number = `MF-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}-${String(client_id).padStart(4,'0')}`
 
-    const result = await db.execute({
+    const detalle = `Cliente n.º ${client_id}, ciclo ${period}, ${pesos(amount)}`
+    const [result] = await db.batch([{
       sql: `INSERT INTO invoices (client_id, period, amount, due_date, plan, plan_value, incluye_tv, invoice_number, method, notes, status, created_at)
             VALUES (?,?,?,?,?,?,?,?,?,?,'pending',datetime('now'))`,
       args: [client_id, period, amount, due_date, plan||'', plan_value||amount, incluye_tv||0, invoice_number, method||'efectivo', notes||'']
-    })
+    }, movimiento({ categoria: 'pagos', accion: 'factura_creada', titulo: 'Factura creada', detalle, quien, cliente: Number(client_id), ref: 'nuevo' })], 'write')
+    await avisar('Factura creada', detalle)
     return NextResponse.json({ ok: true, id: result.lastInsertRowid?.toString() })
   } catch {
     return NextResponse.json({ error: 'Error al crear factura' }, { status: 500 })

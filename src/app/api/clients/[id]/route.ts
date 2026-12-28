@@ -3,6 +3,8 @@ import { computeClassification } from '@/lib/classification'
 import { copiarAnulados } from '@/lib/anulados'
 import { NextRequest, NextResponse } from 'next/server'
 import { safeError } from '@/lib/errors'
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server'
+import { compararCliente } from '@/lib/movimientos'
 
 export async function GET(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
@@ -18,6 +20,8 @@ export async function GET(_: NextRequest, { params }: { params: Promise<{ id: st
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   try {
+    const quien = await quienOficina()
+    if (!quien) return sinSesion()
     const b = await req.json()
     // Leer estado actual — sin esto, campos ausentes llegan undefined y Turso falla
     const cur = await db.execute({ sql: 'SELECT * FROM clients WHERE id=?', args: [id] })
@@ -40,7 +44,10 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         clientCreatedAt: c.created_at ? String(c.created_at) : null,
       }).classification
     }
-    await db.execute({
+    const despues = { ...c, ...Object.fromEntries(Object.entries(b).filter(([, v]) => v != null)), classification: clase }
+    const cambios = compararCliente(c, despues)
+    const titulo = 'Ficha de cliente editada', detalle = `${despues.name}: ${cambios.map(x => x.campo.toLowerCase()).join(', ')}`
+    await db.batch([{
       sql: `UPDATE clients SET
               name=?,email=?,phone=?,cellphone=?,address=?,city=?,neighborhood=?,commune=?,
               consumption_date=?,payment_date=?,plan=?,plan_value=?,reference=?,
@@ -79,7 +86,9 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
         b.ip_address ?? c.ip_address ?? '',
         id
       ]
-    })
+    },
+    ...(cambios.length ? [movimiento({ categoria: 'clientes', accion: 'cliente_editado', titulo, detalle, quien, cliente: Number(id), cambios })] : [])], 'write')
+    if (cambios.length) await avisar(titulo, detalle)
     const updated = await db.execute({ sql: 'SELECT * FROM clients WHERE id=?', args: [id] })
     return NextResponse.json({ client: updated.rows[0] })
   } catch (error) {
@@ -90,9 +99,12 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
 export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   try {
+    const quien = await quienOficina()
+    if (!quien) return sinSesion()
     // Verificar que el cliente existe
-    const check = await db.execute({ sql: 'SELECT id FROM clients WHERE id=?', args: [id] })
+    const check = await db.execute({ sql: 'SELECT id, name, plan, (SELECT COUNT(*) FROM payments WHERE client_id = clients.id) AS pagos FROM clients WHERE id=?', args: [id] })
     if (!check.rows[0]) return NextResponse.json({ error: 'Cliente no encontrado' }, { status: 404 })
+    const detalle = `${check.rows[0].name}, ${check.rows[0].plan || 'sin plan'}. Pagos copiados a anulados: ${check.rows[0].pagos}`
     // Borrar TODOS los registros relacionados antes del cliente
     // (Turso no ejecuta ON DELETE CASCADE automáticamente sin PRAGMA por conexión)
     // Todo o nada: si algo falla, no queda un cliente a medio borrar.
@@ -103,7 +115,9 @@ export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id:
       { sql: 'DELETE FROM service_evidence WHERE work_order_id IN (SELECT id FROM work_orders WHERE client_id = ?)', args: [id] },
       { sql: 'DELETE FROM work_orders WHERE client_id = ?', args: [id] },
       { sql: 'DELETE FROM clients WHERE id = ?', args: [id] },
+      movimiento({ categoria: 'clientes', accion: 'cliente_eliminado', titulo: 'Cliente eliminado', detalle, quien, cliente: Number(id) }),
     ], 'write')
+    await avisar('Cliente eliminado', detalle)
     return NextResponse.json({ success: true })
   } catch (error) {
     return NextResponse.json({ error: safeError(error) }, { status: 500 })

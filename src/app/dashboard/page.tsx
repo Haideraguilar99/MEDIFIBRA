@@ -6,6 +6,12 @@ import CobranzasTab from '@/components/CobranzasTab'
 import ReportesTab  from '@/components/ReportesTab';
 import PrecintosTab from '@/components/PrecintosTab'
 import MapaTab from '@/components/MapaTab'
+import Bitacora from '@/components/panel/Bitacora'
+import Solicitudes from '@/components/panel/Solicitudes'
+import { useMovimientos } from '@/components/panel/useMovimientos'
+import { FilaMovimiento } from '@/components/panel/FilaMovimiento'
+import type { Movimiento } from '@/lib/movimientos'
+import type { Solicitud } from '@/lib/solicitudes'
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import toast, { Toaster } from 'react-hot-toast'
 import { useRouter } from 'next/navigation'
@@ -63,18 +69,22 @@ export default function Dashboard() {
   const [tab,     setTab]     = useState<TabKey>('dashboard')
   const [filtros, setFiltros] = useState<Filtros>(SIN_FILTROS)
   const [casosRed, setCasosRed] = useState(0)
+  const [nuevasSol, setNuevasSol] = useState(0)
+  // Solicitud del formulario publico que se esta convirtiendo en cliente.
+  const [solicitud, setSolicitud] = useState<Solicitud|null>(null)
 
   const fetchClients = useCallback(async () => {
     try {
       const res = await fetch('/api/clients')
-      if (res.status === 401) { router.replace('/login'); return }
-      if (!res.ok) { setEstado(p => ({ ...p, ok:false })); return }
+      if (res.status === 401) { router.replace('/login'); return false }
+      if (!res.ok) { setEstado(p => ({ ...p, ok:false })); return false }
       const data = await res.json()
       setClients(data.clients ?? [])
       setStats(data.stats ?? { total:0, active:0, suspended:0, monthly_income:0 })
       setClassStats(data.byClassification ?? [])
       setEstado({ ok:true, hora:new Date().toLocaleTimeString('es-CO',{ hour:'numeric', minute:'2-digit' }) })
-    } catch { setEstado(p => ({ ...p, ok:false })) }
+      return true
+    } catch { setEstado(p => ({ ...p, ok:false })); return false }
   }, [router])
 
   const fetchPlans = useCallback(async () => {
@@ -94,6 +104,14 @@ export default function Dashboard() {
     } catch {}
   }, [])
 
+  const fetchSolicitudes = useCallback(async () => {
+    try {
+      const res = await fetch('/api/solicitudes?conteo=1')
+      if (res.ok) setNuevasSol((await res.json()).nuevas ?? 0)
+      else console.error('[solicitudes] HTTP', res.status)
+    } catch (e) { console.error('[solicitudes]', e) }
+  }, [])
+
   const fetchReports = useCallback(async () => {
     try {
       const res = await fetch('/api/reports')
@@ -104,8 +122,8 @@ export default function Dashboard() {
 
   useEffect(() => {
     // eslint-disable-next-line react-hooks/set-state-in-effect -- el estado cambia al llegar la respuesta
-    fetchClients(); fetchReports(); fetchPlans(); fetchRed()
-  }, [fetchClients, fetchReports, fetchPlans, fetchRed])
+    fetchClients(); fetchReports(); fetchPlans(); fetchRed(); fetchSolicitudes()
+  }, [fetchClients, fetchReports, fetchPlans, fetchRed, fetchSolicitudes])
 
   // El tema elegido se conserva en este navegador.
   useEffect(() => {
@@ -114,14 +132,17 @@ export default function Dashboard() {
   }, [])
   const cambiarTema = () => setDark(d => { try { localStorage.setItem('mf_tema', d ? 'claro' : 'oscuro') } catch {} ; return !d })
 
-  useEffect(() => {
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'hidden') return
-      fetchClients()
-      fetchReports()
-    }, 60000)
-    return () => clearInterval(interval)
-  }, [fetchClients, fetchReports, fetchPlans])
+  // Los datos se recargan solo cuando hubo movimientos (ver useMovimientos).
+  const recargar = useCallback(async () => { const [ok] = await Promise.all([fetchClients(), fetchReports()]); return ok === true }, [fetchClients, fetchReports])
+  const llegaron = (nuevos: Movimiento[]) => {
+    if (nuevos.some(m => m.categoria === 'solicitudes')) fetchSolicitudes()
+    if (nuevos.some(m => m.categoria === 'red')) fetchRed()
+    const ajenos = nuevos.filter(m => !m.propio)
+    ajenos.slice(0, 3).reverse().forEach(m => toast.custom(
+      <div className="mf-ventana flex w-[min(22rem,calc(100vw-1.5rem))] items-start gap-3 rounded-xl border border-[var(--c-b)] bg-[var(--c-s)] p-3 text-[var(--c-t)] shadow-[var(--c-sg)]"><FilaMovimiento m={m}/></div>, { id:`mov-${m.id}`, duration:7000 }))
+    if (ajenos.length > 3) toast(`${ajenos.length - 3} movimientos más en la campana`)
+  }
+  const mov = useMovimientos({ recargar, llegaron })
 
   const handleSaveClient = async () => {
     if (!form.name||!form.cellphone||!form.plan) { setErrorForm('Nombre, celular y plan son obligatorios.'); return }
@@ -131,15 +152,17 @@ export default function Dashboard() {
       const url = editClient ? `/api/clients/${editClient.id}` : '/api/clients'
       // Al editar se envia solo lo que cambio: asi no se pisa un pago o un estado que
       // se haya registrado mientras el formulario estaba abierto.
-      const datos = editClient ? Object.fromEntries(Object.entries(form).filter(([k, v]) => String(v ?? '') !== String(editClient[k as keyof Client] ?? ''))) : form
+      const datos = editClient ? Object.fromEntries(Object.entries(form).filter(([k, v]) => String(v ?? '') !== String(editClient[k as keyof Client] ?? '')))  : { ...form, ...(solicitud && { solicitud_id: solicitud.id }) }
       const res = await fetch(url, { method: editClient?'PUT':'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(datos) })
       if (res.ok) {
         if (!editClient) {
           // Cliente NUEVO: limpiar filtros para que sea visible de inmediato
           setFiltros(SIN_FILTROS)
         }
-        setShowModal(false); setEditClient(null); setForm(EMPTY_CLIENT)
+        setShowModal(false); setEditClient(null); setForm(EMPTY_CLIENT); setSolicitud(null)
         toast.success(editClient ? 'Cambios guardados' : 'Cliente creado')
+        // Trae el movimiento y, con el, los datos nuevos (incluida la lista de solicitudes).
+        void mov.revisar()
         await fetchClients()   // ← await: espera que la lista se actualice antes de cerrar
       }
       else { const err = await res.json().catch(() => null); setErrorForm(err?.error || 'No se pudo guardar el cliente.') }
@@ -156,7 +179,7 @@ export default function Dashboard() {
     } catch { toast.error('No hay conexión. El cliente no se eliminó.') }
   }
 
-  const openEditClient = (c:Client) => { setEditClient(c); setForm({...c, incluye_tv: Number(c.incluye_tv)}); setErrorForm(''); setShowModal(true) }
+  const openEditClient = (c:Client) => { setSolicitud(null); setEditClient(c); setForm({...c, incluye_tv: Number(c.incluye_tv)}); setErrorForm(''); setShowModal(true) }
   const getPlanColor = (n:string) => plans.find(p=>p.name===n)?.color ?? '#64748b'
   const filteredClients = useMemo(() => {
     const q = normalizar(filtros.search)
@@ -171,7 +194,13 @@ export default function Dashboard() {
   const recoger = useMemo(() => clients.filter(c => c.classification==='RECOGER_EQUIPO').length, [clients])
   const sinFecha = useMemo(() => clients.filter(c => c.classification==='SIN_FECHA'), [clients])
   const cargando = estado.ok === null
-  const nuevoCliente = () => { setEditClient(null); setForm(EMPTY_CLIENT); setErrorForm(''); setShowModal(true) }
+  const crearDesdeSolicitud = (s:Solicitud) => {
+    setSolicitud(s); setEditClient(null); setErrorForm('')
+    setForm({ ...EMPTY_CLIENT, name:s.nombre, cedula:s.cedula, cellphone:s.celular, telefono_alternativo:s.alternativo, email:s.correo, address:s.direccion, punto_referencia:s.referencia,
+      neighborhood:s.barrio, commune:s.comuna, city:s.ciudad, plan:s.plan, plan_value:s.plan_valor, incluye_tv:s.tv, notes:`Solicitud n.º ${s.id} del formulario público` })
+    setShowModal(true)
+  }
+  const nuevoCliente = () => { setSolicitud(null); setEditClient(null); setForm(EMPTY_CLIENT); setErrorForm(''); setShowModal(true) }
   const contraer = () => setContraido(v => { try { localStorage.setItem('mf_menu', v ? 'abierto' : 'contraido') } catch {} ; return !v })
   const irA = (t:TabKey) => { setTab(t); setSidebarOpen(false); window.scrollTo(0,0) }
 
@@ -180,14 +209,14 @@ export default function Dashboard() {
 
   return (
     <div className="min-h-dvh" style={{...tema(dark), backgroundColor:BG}}>
-      <Toaster position="top-right" toastOptions={{style:{background:CARD,color:TEXT,border:`1px solid ${BORDER}`,fontSize:15,fontWeight:600,borderRadius:10}}}/>
+      <Toaster position="top-right" containerStyle={{top:78}} toastOptions={{style:{background:CARD,color:TEXT,border:`1px solid ${BORDER}`,fontSize:15,fontWeight:600,borderRadius:10}}}/>
       <MenuLateral tab={tab} ir={irA} abierto={sidebarOpen} cerrar={()=>setSidebarOpen(false)} contraido={contraido} contraer={contraer} estado={estado}
-        conteos={{ clients:clients.length, sin_fecha:sinFecha.length, suspendidos, recoger, depuracion:casosRed }}/>
+        conteos={{ clients:clients.length, sin_fecha:sinFecha.length, suspendidos, recoger, depuracion:casosRed, solicitudes:nuevasSol }}/>
 
       <div className={`flex min-h-dvh min-w-0 flex-col transition-[margin] duration-200 ${contraido?'lg:ml-[68px]':'lg:ml-[272px]'}`}>
         <Barra tab={tab} menuAbierto={sidebarOpen} abrirMenu={()=>setSidebarOpen(true)} inicio={()=>irA('dashboard')} dark={dark} cambiarTema={cambiarTema} salir={handleLogout}
           buscar={search=>{setFiltros({...SIN_FILTROS,search});irA('clients')}}>
-          <NotificationBell onGoToCobros={()=>irA('cobranzas')}/>
+          <NotificationBell mov={mov} irCobranzas={()=>irA('cobranzas')} irBitacora={()=>irA('bitacora')}/>
         </Barra>
 
       <main className={tab==='mapa'?'w-full flex-1':'mx-auto w-full max-w-[1440px] flex-1 p-3 sm:p-6'}>
@@ -214,6 +243,8 @@ export default function Dashboard() {
         {tab==='resultados'&&(<ResultadosTab dark={dark} BG={BG} CARD={CARD} CARD2={CARD2} BORDER={BORDER} TEXT={TEXT} MUTED={MUTED}/>)}
         {tab==='precintos'&&(<PrecintosTab key={tab} dark={dark}/>)}
         {tab==='depuracion'&&(<DepuracionRed key={tab} clientes={clients} ver={id=>setViewClient(clients.find(c=>c.id===id)??null)} irPagos={()=>irA('payments')} cambio={()=>{fetchClients();fetchRed()}}/>)}
+        {tab==='solicitudes'&&(<Solicitudes key={tab} version={mov.version} crearCliente={crearDesdeSolicitud} verCliente={id=>setViewClient(clients.find(c=>c.id===id)??null)} cambio={fetchSolicitudes}/>)}
+        {tab==='bitacora'&&(<Bitacora key={tab} version={mov.version}/>)}
         {tab==='mapa'&&(<MapaTab key={tab} dark={dark}/>)}
         </div>
       </main>

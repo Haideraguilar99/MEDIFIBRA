@@ -1,17 +1,17 @@
 'use client'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Box, Check, ChevronDown, Download, MapPin, Plus, Search, Tag } from 'lucide-react'
-import { MAX_PRECINTO, limpiarCodigo, normalizar, type Caja, type ClientePrecinto } from '@/lib/cajas'
+import { MAX_PRECINTO, ipConfirmada, limpiarCodigo, normalizar, type Caja, type ClientePrecinto } from '@/lib/cajas'
 import { Aviso, ErrorCarga, Estado, FormCaja, Ventana, bPeligro, bPrimario, bSecundario, cCampo, cTarjeta, mensajeDe, pedir, tema } from '@/components/cajas/ui'
 import { Buscador, Cargando, Indicador, Segmentos, Titulo } from '@/components/panel/ui'
 
 type Borrador = { precinto: string; caja_id: number | null }
-type Filtro = 'todos' | 'sin_precinto' | 'sin_caja' | 'completos'
+type Filtro = 'todos' | 'sin_precinto' | 'sin_caja' | 'ip_sin_confirmar' | 'completos'
 type Resultado = { ok: boolean; texto: string }
 
 const FILTROS: { key: Filtro; label: string }[] = [
   { key: 'todos', label: 'Todos' }, { key: 'sin_precinto', label: 'Sin precinto' },
-  { key: 'sin_caja', label: 'Sin caja' }, { key: 'completos', label: 'Completos' },
+  { key: 'sin_caja', label: 'Sin caja' }, { key: 'ip_sin_confirmar', label: 'IP sin confirmar' }, { key: 'completos', label: 'Completos' },
 ]
 const POR_PAGINA = 50
 const REJILLA = 'xl:grid-cols-[minmax(0,1.5fr)_minmax(0,1.4fr)_8.5rem_8.5rem_11.5rem_6.5rem]'
@@ -80,10 +80,11 @@ export default function PrecintosTab({ dark }: { dark: boolean }) {
     return base.filter(c => {
       if (barrio && normalizar(c.neighborhood) !== barrio) return false
       if (comuna && normalizar(c.commune) !== comuna) return false
-      if (t && ![c.name, c.cedula, c.precinto, c.caja_id ? cajaPorId.get(c.caja_id)?.numero : ''].some(v => normalizar(v).includes(t))) return false
+      if (t && ![c.name, c.cedula, c.precinto, c.ip_address, c.caja_id ? cajaPorId.get(c.caja_id)?.numero : ''].some(v => normalizar(v).includes(t))) return false
       if (fijos.has(c.id)) return true // recien guardado: no desaparece mientras se trabaja
       if (filtro === 'sin_precinto') return !c.precinto
       if (filtro === 'sin_caja') return !c.caja_id
+      if (filtro === 'ip_sin_confirmar') return !ipConfirmada(c)
       if (filtro === 'completos') return !!c.precinto && !!c.caja_id
       return true
     })
@@ -181,7 +182,7 @@ export default function PrecintosTab({ dark }: { dark: boolean }) {
       </section>
 
       <section className="space-y-3" aria-label="Buscar y filtrar">
-        <Buscador texto="Nombre, cédula, precinto o caja" valor={q} cambiar={v => { setQ(v); reiniciar() }} />
+        <Buscador texto="Nombre, cédula, precinto, IP o caja" valor={q} cambiar={v => { setQ(v); reiniciar() }} />
         <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
           <Segmentos nombre="Filtro rápido" valor={filtro} cambiar={v => { setFiltro(v); reiniciar() }} opciones={FILTROS.map(f => ({ valor: f.key, texto: f.label }))} />
           <div className="grid flex-1 grid-cols-2 gap-3">
@@ -220,6 +221,7 @@ export default function PrecintosTab({ dark }: { dark: boolean }) {
                   <div className="col-span-2 min-w-0 xl:col-span-1">
                     <p className="break-words font-semibold leading-snug">{c.name}</p>
                     <p className="text-[13.5px] tabular-nums text-[var(--c-m)]">{c.cedula ? `C.C. ${c.cedula}` : 'Sin cédula'}{c.status === 'disabled' && <b className="text-[var(--c-er)]"> · Retirado</b>}</p>
+                    <p className="text-[13.5px] tabular-nums text-[var(--c-m)]" title={ipConfirmada(c) ? `Confirmada en sitio por ${c.ip_confirmada_por ?? 'un técnico'}` : undefined}>{c.ip_address ? `IP ${c.ip_address}` : 'Sin IP'}{c.ip_address && (ipConfirmada(c) ? <b className="font-semibold text-[var(--c-ok)]"> · Confirmada</b> : <span className="text-[var(--c-av)]"> · Sin confirmar</span>)}</p>
                   </div>
                   <div className="col-span-2 min-w-0 xl:col-span-1">
                     <p className="truncate" title={c.address}>{c.address || 'Sin dirección'}</p>

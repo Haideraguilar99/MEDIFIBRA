@@ -114,7 +114,7 @@ export default function ReportesTab() {
           <CabeceraTarjeta titulo="Qué trae el Excel" detalle="4 hojas" icono={FileSpreadsheet} />
           <ol className="divide-y divide-[var(--c-b)] text-[15px]">
             {[
-              ['Resumen ejecutivo', 'Ingresos, tasa de éxito, deuda estimada y recaudo por medio de pago'],
+              ['Resumen ejecutivo', 'Ingresos, tasa de éxito, deuda estimada y recaudo, con efectivo y transferencia por separado'],
               ['Clientes sin pago', 'Nombre, plan, valor mensual, clasificación y celular'],
               ['Faltante por plan', 'Cuánto falta cobrar en cada plan de internet'],
               ['Sin cobro enviado', 'Clientes activos sin mensaje de cobranza este mes'],

@@ -1,6 +1,7 @@
 import { db } from '@/lib/db'
 import { signToken, verifyPassword, COOKIE_NAME } from '@/lib/auth'
 import { NextRequest, NextResponse } from 'next/server'
+import { movimiento } from '@/lib/movimientos-server'
 export const dynamic = 'force-dynamic'
 
 // ── Rate limiting en memoria para login — brute force protection ───────────
@@ -66,6 +67,11 @@ export async function POST(req: NextRequest) {
     // Mensaje genérico — no revelar si el usuario existe o no
     if (!user || !verifyPassword(password, String(user.password_hash)))
       return NextResponse.json({ error: 'Usuario o contraseña incorrectos' }, { status: 401 })
+
+    // Entrar al panel no puede depender de la bitacora: si falla, queda en el registro del servidor.
+    try {
+      await db.execute(movimiento({ categoria: 'sistema', accion: 'sesion', titulo: 'Inicio de sesión', detalle: 'Panel de oficina', quien: { origen: 'oficina', usuario: `admin:${user.username}`, autor: String(user.username) } }))
+    } catch (e) { console.error('[auth/login] no se pudo escribir en la bitacora:', e) }
 
     const token = await signToken({
       id: Number(user.id),

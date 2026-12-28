@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server';
+import { TAREA } from '@/lib/movimientos';
 
 function buildOrderNumber(id: bigint | number): string {
   const d = new Date();
@@ -96,6 +98,8 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    const quien = await quienOficina();
+    if (!quien) return sinSesion();
     const db = getDb();
     const body = await req.json();
     const {
@@ -121,7 +125,11 @@ export async function POST(req: NextRequest) {
     });
     const clientName = (clientResult.rows[0]?.name as string) ?? 'Cliente';
 
-    const result = await db.execute({
+    const tecnico = await db.execute({ sql: 'SELECT name FROM technicians WHERE id = ?', args: [technician_id] });
+    if (!tecnico.rows[0]) return NextResponse.json({ error: 'Ese técnico ya no existe' }, { status: 404 });
+    const titulo = is_secondary ? 'Técnico agregado a una orden' : `Orden nueva: ${TAREA[task_type] ?? task_type}`;
+    const detalle = `${clientName}, para ${tecnico.rows[0].name}${scheduled_date ? `, ${scheduled_date}` : ''}`;
+    const [result] = await db.batch([{
       sql: `INSERT INTO work_orders
               (technician_id, client_id, task_type, task_description,
                priority, scheduled_date, scheduled_time, notes, created_by, status, is_secondary, foto_referencia)
@@ -133,7 +141,7 @@ export async function POST(req: NextRequest) {
         notes || '', created_by || 'Ana Maria Ibarguen',
         is_secondary, foto_referencia || ''
       ]
-    });
+    }, movimiento({ categoria: 'ordenes', accion: 'orden_creada', titulo, detalle, quien, cliente: Number(client_id), ref: 'nuevo' })], 'write');
 
     const newId = result.lastInsertRowid ?? BigInt(0);
     const orderNumber = buildOrderNumber(newId);
@@ -184,6 +192,7 @@ export async function POST(req: NextRequest) {
       await sendPushToTechnician(extraId, secId.toString(), secNumber, clientName);
     }
 
+    await avisar(titulo, detalle);
     return NextResponse.json({
       id: newId.toString(),
       order_number: orderNumber,

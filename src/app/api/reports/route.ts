@@ -1,6 +1,7 @@
 import { db } from '@/lib/db'
 import { NextResponse } from 'next/server'
 import { safeError } from '@/lib/errors'
+import { SQL_EFECTIVO, SQL_TRANSFERENCIA } from '@/lib/medios'
 export const dynamic = 'force-dynamic'
 
 export async function GET() {
@@ -9,6 +10,8 @@ export async function GET() {
       SELECT
         substr(datetime(created_at, '-5 hours'), 1, 7) as month,
         SUM(amount) as total,
+        SUM(CASE WHEN ${SQL_EFECTIVO} THEN amount ELSE 0 END) as efectivo,
+        SUM(CASE WHEN ${SQL_TRANSFERENCIA} THEN amount ELSE 0 END) as transferencia,
         COUNT(*) as count
       FROM payments
       WHERE status = 'paid'

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
+import { avisar, movimiento } from '@/lib/movimientos-server'
+import { ESTADO_ORDEN } from '@/lib/movimientos'
 import { verifyTechToken, getTechTokenFromRequest } from '@/lib/tecnico-auth'
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -42,7 +44,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     const db = getDb()
 
     const check = await db.execute({
-      sql: 'SELECT id, status, started_at FROM work_orders WHERE id = ? AND technician_id = ?',
+      sql: 'SELECT w.id, w.status, w.started_at, w.order_number, w.client_id, c.name AS cliente FROM work_orders w LEFT JOIN clients c ON c.id = w.client_id WHERE w.id = ? AND w.technician_id = ?',
       args: [id, tech.techId]
     })
     if (check.rows.length === 0)
@@ -94,7 +96,13 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     args.push(now)
     args.push(id)
 
-    await db.execute({ sql: `UPDATE work_orders SET ${fields.join(', ')} WHERE id = ?`, args })
+    const cambio = body.status !== undefined && body.status !== current.status
+    const titulo = `Orden ${(ESTADO_ORDEN[String(body.status)] ?? String(body.status)).toLowerCase()}`, detalle = `${current.order_number}, ${current.cliente ?? 'cliente eliminado'}`
+    await db.batch([
+      { sql: `UPDATE work_orders SET ${fields.join(', ')} WHERE id = ?`, args },
+      ...(cambio ? [movimiento({ categoria: 'ordenes', accion: 'orden_estado', titulo, detalle, quien: { origen: 'tecnico', usuario: `tecnico:${tech.techId}`, autor: tech.name }, cliente: Number(current.client_id), ref: Number(id) })] : []),
+    ], 'write')
+    if (cambio) await avisar(titulo, `${tech.name}: ${detalle}`)
     const updated = await db.execute({ sql: 'SELECT * FROM work_orders WHERE id = ?', args: [id] })
     return NextResponse.json({ order: updated.rows[0] })
   } catch (e) {

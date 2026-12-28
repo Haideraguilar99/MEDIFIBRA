@@ -1,6 +1,9 @@
 import { db } from '@/lib/db'
 import { bogotaToday, computeClassification, nextPeriodToPay } from '@/lib/classification'
 import { NextRequest, NextResponse } from 'next/server'
+import { SISTEMA, avisar, movimiento } from '@/lib/movimientos-server'
+import { nombreMedio } from '@/lib/medios'
+import { pesos } from '@/lib/movimientos'
 export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest) {
@@ -81,10 +84,11 @@ export async function POST(req: NextRequest) {
     if (repetido.rows.length) return NextResponse.json({ error: 'Pago repetido en menos de 10 minutos' }, { status: 409 })
     const finalMethod = method ?? 'whatsapp'
 
-    const result = await db.execute({
+    const titulo = `Pago de ${pesos(finalAmount)} por ${nombreMedio(finalMethod)}`, detalle = `${clientRow.name}, cubre ${finalPeriod}`
+    const [result] = await db.batch([{
       sql: `INSERT INTO payments (client_id, amount, period, method, status, notes) VALUES (?,?,?,?,?,?)`,
       args: [clientRow.id, finalAmount, finalPeriod, finalMethod, 'paid', notes ?? 'Registrado via WhatsApp']
-    })
+    }, movimiento({ categoria: 'pagos', accion: 'pago_registrado', titulo, detalle, quien: SISTEMA, cliente: Number(clientRow.id), ref: 'nuevo' })], 'write')
 
     const rowId = result.lastInsertRowid?.toString() ?? '0'
 
@@ -98,6 +102,7 @@ export async function POST(req: NextRequest) {
       args: [rowId]
     })
 
+    await avisar(titulo, detalle)
     return NextResponse.json({
       ok: true,
       payment: newPayment.rows[0],

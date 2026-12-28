@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server'
 import { validarCaja } from '@/lib/cajas'
 import { buscarCaja, errorServidor, esRepetido, exigirOficina, fallo, leerCuerpo, listarCajas } from '@/lib/cajas-server'
 
@@ -19,6 +20,8 @@ export async function GET() {
 export async function POST(req: Request) {
   const s = await exigirOficina()
   if ('rechazo' in s) return s.rechazo
+  const quien = await quienOficina()
+  if (!quien) return sinSesion()
   const b = await leerCuerpo(req)
   if (!b) return fallo('Solicitud no válida.', 400)
   const v = validarCaja(b)
@@ -31,7 +34,9 @@ export async function POST(req: Request) {
         sql: `INSERT INTO historial_cajas (entidad, entidad_id, accion, antes, despues, usuario) VALUES ('caja', last_insert_rowid(), 'crear', NULL, ?, ?)`,
         args: [JSON.stringify(v.datos), s.usuario],
       },
+      movimiento({ categoria: 'red', accion: 'caja_creada', titulo: `Caja ${numero} creada`, detalle: barrio, quien }),
     ], 'write')
+    await avisar(`Caja ${numero} creada`, barrio)
     return NextResponse.json({ caja: await buscarCaja(Number(r.lastInsertRowid)) }, { status: 201 })
   } catch (e) {
     if (esRepetido(e)) return fallo(`Ya existe una caja con el número ${numero}.`, 409)

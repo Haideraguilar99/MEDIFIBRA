@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server'
 import type { InStatement } from '@libsql/client'
 import { db } from '@/lib/db'
 import { MAX_PRECINTO, limpiarCodigo } from '@/lib/cajas'
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server'
+import type { CambioCampo } from '@/lib/movimientos'
 import { errorServidor, esRepetido, exigirOficina, fallo, leerCuerpo, leerId } from '@/lib/cajas-server'
 
 const HISTORIAL = `INSERT INTO historial_cajas (entidad, entidad_id, accion, antes, despues, usuario) VALUES ('cliente',?,?,?,?,?)`
@@ -19,6 +21,8 @@ async function precintoOcupado(precinto: string, id: number) {
 export async function PUT(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const s = await exigirOficina()
   if ('rechazo' in s) return s.rechazo
+  const quien = await quienOficina()
+  if (!quien) return sinSesion()
   const id = leerId((await params).id)
   const b = await leerCuerpo(req)
   if (!id || !b || (b.precinto === undefined && b.caja_id === undefined)) return fallo('Solicitud no válida.', 400)
@@ -31,7 +35,7 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
 
   try {
     const cur = await db.execute({
-      sql: `SELECT c.precinto, c.caja_id, k.numero FROM clients c LEFT JOIN cajas k ON k.id = c.caja_id WHERE c.id = ?`,
+      sql: `SELECT c.name, c.precinto, c.caja_id, k.numero FROM clients c LEFT JOIN cajas k ON k.id = c.caja_id WHERE c.id = ?`,
       args: [id],
     })
     if (!cur.rows[0]) return fallo('Ese cliente ya no existe.', 404)
@@ -44,10 +48,11 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
     const precinto = b.precinto === undefined ? antes.precinto : pedido
     const caja_id = b.caja_id === undefined ? antes.caja_id : (b.caja_id as number | null)
 
-    const cambios: InStatement[] = []
+    const cambios: InStatement[] = [], campos: CambioCampo[] = []
     if (precinto !== antes.precinto) {
       const ocupado = precinto ? await precintoOcupado(precinto, id) : null
       if (ocupado) return ocupado
+      campos.push({ campo: 'Precinto', antes: antes.precinto, despues: precinto })
       cambios.push({ sql: HISTORIAL, args: [id, 'asignar_precinto', JSON.stringify({ precinto: antes.precinto || null }), JSON.stringify({ precinto: precinto || null }), s.usuario] })
     }
     if (caja_id !== antes.caja_id) {
@@ -57,14 +62,18 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
         if (!k.rows[0]) return fallo('Esa caja ya no existe. Actualice la lista.', 404)
         numero = String(k.rows[0].numero)
       }
+      campos.push({ campo: 'Caja', antes: antes.caja ?? '', despues: numero ?? '' })
       cambios.push({ sql: HISTORIAL, args: [id, 'asignar_caja', JSON.stringify({ caja_id: antes.caja_id, numero: antes.caja }), JSON.stringify({ caja_id, numero }), s.usuario] })
     }
     if (cambios.length) {
+      const titulo = `${campos.map(c => c.campo).join(' y ')} de cliente`, detalle = `${cur.rows[0].name}: ${campos.map(c => `${c.campo.toLowerCase()} ${c.despues || 'retirado'}`).join(', ')}`
       // Todo o nada: el cambio y su historial se guardan juntos.
       await db.batch([
         { sql: 'UPDATE clients SET precinto = ?, caja_id = ? WHERE id = ?', args: [precinto || null, caja_id, id] },
         ...cambios,
+        movimiento({ categoria: 'red', accion: 'precinto_caja', titulo, detalle, quien, cliente: id, ref: caja_id, cambios: campos }),
       ], 'write')
+      await avisar(titulo, detalle)
     }
     return NextResponse.json({ cliente: { id, precinto, caja_id } })
   } catch (e) {

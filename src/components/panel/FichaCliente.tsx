@@ -4,7 +4,15 @@ import { FileText, MessageCircle, Pencil } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { Aviso, Estado, Ventana, bPrimario, bSecundario } from '@/components/cajas/ui'
 import { formatCurrency } from '@/lib/plans'
+import { ipConfirmada } from '@/lib/cajas'
+import { diaDe, fechaDe, tituloDia } from '@/lib/movimientos'
 import type { Client } from './tipos'
+
+function textoIp(c: Client): string {
+  if (!c.ip_address) return ''
+  if (!ipConfirmada(c)) return `${c.ip_address}, sin confirmar en sitio`
+  return `${c.ip_address}, confirmada por ${c.ip_confirmada_por || 'un técnico'}${c.ip_confirmada_en ? ` (${tituloDia(diaDe(fechaDe(c.ip_confirmada_en))).toLowerCase()})` : ''}`
+}
 
 function Bloque({ titulo, datos }: { titulo: string; datos: [string, ReactNode][] }) {
   const con = datos.filter(([, v]) => v)
@@ -35,7 +43,7 @@ export default function FichaCliente({ cliente: c, cerrar, editar, whatsapp }: {
         </div>
         {(c.status === 'suspended' || c.status === 'disabled') && <Aviso>{c.status === 'suspended' ? 'Servicio suspendido' : 'Cliente inhabilitado'}{c.suspension_reason && `: ${c.suspension_reason}`}</Aviso>}
         <Bloque titulo="Contacto" datos={[['Cédula', c.cedula], ['Celular', c.cellphone && <Tel n={c.cellphone} />], ['Alternativo', c.telefono_alternativo && <Tel n={c.telefono_alternativo} />], ['Correo', c.email]]} />
-        <Bloque titulo="Instalación" datos={[['Dirección', c.address], ['Referencia', c.punto_referencia], ['Barrio', c.neighborhood], ['Precinto', c.precinto], ['IP', c.ip_address], ['Fecha', c.fecha_instalacion]]} />
+        <Bloque titulo="Instalación" datos={[['Dirección', c.address], ['Referencia', c.punto_referencia], ['Barrio', c.neighborhood], ['Precinto', c.precinto], ['IP', textoIp(c)], ['Fecha', c.fecha_instalacion]]} />
         {c.notes && <section><h4 className="mb-1 text-[13.5px] font-semibold text-[var(--c-r)]">Notas</h4><p className="whitespace-pre-wrap text-[15px]">{c.notes}</p></section>}
       </div>
     </Ventana>

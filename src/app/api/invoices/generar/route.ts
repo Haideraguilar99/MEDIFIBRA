@@ -1,9 +1,12 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
 import { bogotaToday, periodDueDate } from '@/lib/classification'
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server'
 
 export async function POST(req: Request) {
   try {
+    const quien = await quienOficina()
+    if (!quien) return sinSesion()
     // Con client_id crea solo la factura de ese cliente, aunque este suspendido.
     const { period, dia_pago, client_id } = await req.json()
     if (typeof period !== 'string' || !/^\d{4}-(0[1-9]|1[0-2])$/.test(period)) return NextResponse.json({ error: 'Falta period (YYYY-MM)' }, { status: 400 })
@@ -43,6 +46,12 @@ export async function POST(req: Request) {
       created++
     }
 
+    if (created) {
+      const titulo = created === 1 ? 'Factura creada' : `${created} facturas creadas`
+      const detalle = client_id != null ? `${clients.rows[0].name}, ciclo ${period}` : `Ciclo ${period}${dia_pago ? `, día de pago ${dia_pago}` : ''}`
+      await db.execute(movimiento({ categoria: 'pagos', accion: 'factura_creada', titulo, detalle, quien, cliente: client_id != null ? Number(client_id) : null }))
+      await avisar(titulo, detalle)
+    }
     return NextResponse.json({ ok: true, created, skipped, period })
   } catch (e) {
     console.error('[POST /api/invoices/generar]', e)

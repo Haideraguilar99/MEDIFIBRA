@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { getDb } from '@/lib/db'
+import { movimiento } from '@/lib/movimientos-server'
 import { verifyTechToken, getTechTokenFromRequest } from '@/lib/tecnico-auth'
 
 export async function GET(req: Request) {
@@ -35,11 +36,11 @@ export async function POST(req: Request) {
     }
 
     const db = getDb()
-    const result = await db.execute({
+    const [result] = await db.batch([{
       sql: `INSERT INTO equipment_records (work_order_id, client_id, action, equipment_type, brand, model, serial, condition, notes)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [work_order_id, client_id, action, equipment_type, brand ?? '', model ?? '', serial ?? '', condition ?? 'bueno', notes ?? '']
-    })
+    }, movimiento({ categoria: 'ordenes', accion: 'equipo_registrado', titulo: 'Equipo registrado', detalle: [equipment_type, brand, model].filter(Boolean).join(' '), quien: { origen: 'tecnico', usuario: `tecnico:${tech.techId}`, autor: tech.name }, cliente: Number(client_id), ref: Number(work_order_id) })], 'write')
     return NextResponse.json({ id: result.lastInsertRowid?.toString(), success: true })
   } catch (e) {
     console.error(e)

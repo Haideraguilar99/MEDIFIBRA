@@ -11,14 +11,15 @@ export type Client = {
   ip_address: string
   suspension_reason: string
   precinto?: string
+  ip_confirmada?: string | null; ip_confirmada_en?: string | null; ip_confirmada_por?: string | null
 }
 export type Stats = { total: number; active: number; suspended: number; monthly_income: number }
 export type ClassStat = { classification: string; n: number }
 export type Plan = { id: string; name: string; speed: number; value: number; color: string; label: string }
 export type ReportData = {
-  byMonth: { month: string; total: number; count: number }[]
+  byMonth: { month: string; total: number; efectivo: number; transferencia: number; count: number }[]
   byMethod: { method: string; count: number; total: number }[]
 }
-export type TabKey = 'dashboard' | 'plans' | 'clients' | 'payments' | 'reports' | 'tecnicos' | 'resultados' | 'cobranzas' | 'sin_fecha' | 'suspendidos' | 'recoger' | 'precintos' | 'mapa' | 'depuracion'
+export type TabKey = 'dashboard' | 'plans' | 'clients' | 'payments' | 'reports' | 'tecnicos' | 'resultados' | 'cobranzas' | 'sin_fecha' | 'suspendidos' | 'recoger' | 'precintos' | 'mapa' | 'depuracion' | 'solicitudes' | 'bitacora'
 /** null = consultando; texto = por que fallo */
 export type EstadoDatos = { ok: boolean | null; hora: string }

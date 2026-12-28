@@ -1,8 +1,11 @@
 'use client'
 import { useState, useEffect, useCallback, useRef } from 'react'
-import { Bell, CheckCircle, RefreshCw, X } from 'lucide-react'
-import { Aviso, bIcono, bPrimario } from '@/components/cajas/ui'
+import toast from 'react-hot-toast'
+import { Bell, BellRing, CheckCircle, History, RefreshCw, X } from 'lucide-react'
+import { Aviso, bIcono, bPrimario, bSecundario, foco, mensajeDe } from '@/components/cajas/ui'
 import { Vacio } from '@/components/panel/ui'
+import { FilaMovimiento } from '@/components/panel/FilaMovimiento'
+import type { Movimientos } from '@/components/panel/useMovimientos'
 
 type UpcomingClient = {
   id: number
@@ -29,7 +32,7 @@ function playChime() {
     const Ctx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext
     if (!Ctx) return
     const ctx = new Ctx()
-    const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 659.25, 523.25, 659.25]
+    const notes = [659.25, 987.77]
     notes.forEach((freq, i) => {
       const osc  = ctx.createOscillator()
       const gain = ctx.createGain()
@@ -37,7 +40,7 @@ function playChime() {
       gain.connect(ctx.destination)
       osc.type = 'sine'
       osc.frequency.value = freq
-      const t = ctx.currentTime + i * 0.28
+      const t = ctx.currentTime + i * 0.16
       gain.gain.setValueAtTime(0, t)
       gain.gain.linearRampToValueAtTime(0.22, t + 0.06)
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.65)
@@ -49,13 +52,22 @@ function playChime() {
 
 const VENCE = ['Vencen hoy', 'Vencen mañana', 'Vencen en 2 días', 'Vencen en 3 días', 'Vencen en 4 días', 'Vencen en 5 días']
 
-export default function NotificationBell({ onGoToCobros }: { onGoToCobros?: () => void }) {
+const AVISOS = {
+  consultando: '', activos: 'Este equipo recibe avisos aunque el panel esté cerrado.', inactivos: 'Active los avisos para enterarse al momento, aunque el panel esté cerrado.',
+  bloqueados: 'El navegador tiene bloqueados los avisos. Toque el candado junto a la dirección, permita las notificaciones y recargue la página.',
+  no_soportado: 'Este navegador no admite avisos. En iPhone, primero agregue el panel a la pantalla de inicio.',
+}
+
+export default function NotificationBell({ mov, irCobranzas, irBitacora }: { mov: Movimientos; irCobranzas: () => void; irBitacora: () => void }) {
+  const [vista, setVista] = useState<'movimientos' | 'pagos'>('movimientos')
+  const [sinLeerAlAbrir, setSinLeerAlAbrir] = useState(0)
+  const [activando, setActivando] = useState(false)
+  const [errorAvisos, setErrorAvisos] = useState('')
   const [open,     setOpen]     = useState(false)
   const [clients,  setClients]  = useState<UpcomingClient[]>([])
   const [loading,  setLoading]  = useState(false)
   const [error,    setError]    = useState<string | null>(null)
-  const prevCountRef = useRef<number>(-1)
-  const firstLoad    = useRef(true)
+  const previos = useRef(mov.sinLeer)
 
   const fetchUpcoming = useCallback(async (silent = false) => {
     if (!silent) setLoading(true)
@@ -66,14 +78,6 @@ export default function NotificationBell({ onGoToCobros }: { onGoToCobros?: () =
       const data = await res.json()
       const incoming: UpcomingClient[] = data.clients ?? []
       setClients(incoming)
-      const newCount = incoming.length
-      if (firstLoad.current) {
-        if (newCount > 0) playChime()
-        firstLoad.current = false
-      } else if (newCount > prevCountRef.current && prevCountRef.current >= 0) {
-        playChime()
-      }
-      prevCountRef.current = newCount
     } catch (err) {
       console.error('[NotificationBell]', err)
       setError('No se pudo cargar. Verifique la conexión.')
@@ -82,56 +86,72 @@ export default function NotificationBell({ onGoToCobros }: { onGoToCobros?: () =
     }
   }, [])
 
+  // Los vencimientos solo cambian con un movimiento o al cambiar el dia (el cron deja uno).
   useEffect(() => {
-    fetchUpcoming()
-    const interval = setInterval(() => {
-      if (document.visibilityState === 'hidden') return
-      fetchUpcoming(true)
-    }, 5 * 60 * 1000)
-    const onVisible = () => { if (document.visibilityState === 'visible') fetchUpcoming(true) }
-    document.addEventListener('visibilitychange', onVisible)
-    return () => {
-      clearInterval(interval)
-      document.removeEventListener('visibilitychange', onVisible)
-    }
-  }, [fetchUpcoming])
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- el estado cambia al llegar la respuesta
+    void fetchUpcoming(true)
+  }, [fetchUpcoming, mov.version])
+  useEffect(() => {
+    if (mov.sinLeer > previos.current) playChime()
+    previos.current = mov.sinLeer
+  }, [mov.sinLeer])
 
-  const handleToggle = () => {
-    setOpen(o => {
-      if (!o) fetchUpcoming()
-      return !o
-    })
+  const cerrar = () => setOpen(false)
+  const abrir = () => {
+    if (open) { cerrar(); return }
+    setSinLeerAlAbrir(mov.leido); mov.marcarLeidos(); toast.remove(); setOpen(true)
+    void mov.revisar()
   }
-
-  const handleIrCobros = () => {
-    setOpen(false)
-    if (onGoToCobros) onGoToCobros()
+  const activar = async () => {
+    setActivando(true); setErrorAvisos('')
+    try { await mov.activarAvisos() } catch (e) { setErrorAvisos(mensajeDe(e)) } finally { setActivando(false) }
   }
 
   const totalCount  = clients.length
-  const badgeLabel  = totalCount > 99 ? '99+' : String(totalCount)
   const groupedDays = [0, 1, 2, 3, 4, 5].filter(d => clients.some(c => c.daysUntilPayment === d))
 
   return (
     <div className="relative">
-      <button type="button" onClick={handleToggle} aria-label={'Recordatorios de pago: ' + totalCount} aria-expanded={open} title="Próximos a pagar" className={`${bIcono} relative`}>
+      <button type="button" onClick={abrir} aria-label={`Movimientos y avisos: ${mov.sinLeer} sin leer`} aria-expanded={open} title="Movimientos y avisos" className={`${bIcono} relative`}>
         <Bell className="size-[18px]" />
-        {totalCount > 0 && <span className="absolute -right-1 -top-0.5 grid h-[17px] min-w-[17px] place-items-center rounded-full bg-[#c9302c] px-1 text-[11px] font-bold leading-none tabular-nums text-white">{badgeLabel}</span>}
+        {mov.sinLeer > 0 && <span className="absolute -right-1 -top-0.5 grid h-[17px] min-w-[17px] place-items-center rounded-full bg-[#c9302c] px-1 text-[11px] font-bold leading-none tabular-nums text-white">{mov.sinLeer >= 30 ? '30+' : mov.sinLeer}</span>}
       </button>
 
       {open && (
         <>
-          <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="mf-ventana fixed right-3 top-[4.4rem] z-50 flex max-h-[80dvh] w-[min(24rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-[var(--c-b)] bg-[var(--c-s)] shadow-[var(--c-sg)]">
-            <div className="flex items-center gap-1 border-b border-[var(--c-b)] py-2.5 pl-4 pr-2">
-              <div className="min-w-0 flex-1">
-                <h3 className="text-[16px] font-bold">Próximos a pagar</h3>
-                <p role="status" className="text-[13.5px] text-[var(--c-m)]">{loading ? 'Actualizando' : `${totalCount} ${totalCount === 1 ? 'cliente' : 'clientes'} en los próximos 5 días`}</p>
+          <div className="fixed inset-0 z-40" onClick={cerrar} />
+          <div className="mf-ventana fixed right-3 top-[4.4rem] z-50 flex max-h-[80dvh] w-[min(26rem,calc(100vw-1.5rem))] flex-col overflow-hidden rounded-xl border border-[var(--c-b)] bg-[var(--c-s)] shadow-[var(--c-sg)]">
+            <div className="flex items-center gap-1 border-b border-[var(--c-b)] py-2 pl-2 pr-2">
+              <div role="group" aria-label="Vistas" className="flex min-w-0 flex-1 gap-1">
+                {([['movimientos', 'Movimientos'], ['pagos', `Por vencer (${totalCount})`]] as const).map(([k, t]) => (
+                  <button key={k} type="button" aria-pressed={vista === k} onClick={() => setVista(k)} className={`h-9 cursor-pointer whitespace-nowrap rounded-lg px-3 text-[14.5px] font-semibold transition-colors ${foco} ${vista === k ? 'bg-[var(--c-ps)] text-[var(--c-pt)]' : 'text-[var(--c-m)] hover:bg-[var(--c-s2)]'}`}>{t}</button>
+                ))}
               </div>
-              <button type="button" aria-label="Actualizar" title="Actualizar" disabled={loading} onClick={() => fetchUpcoming()} className={bIcono}><RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} /></button>
-              <button type="button" aria-label="Cerrar" onClick={() => setOpen(false)} className={bIcono}><X className="size-4" /></button>
+              <button type="button" aria-label="Actualizar" title="Actualizar" disabled={loading} onClick={() => { void mov.revisar(); void fetchUpcoming() }} className={bIcono}><RefreshCw className={`size-4 ${loading ? 'animate-spin' : ''}`} /></button>
+              <button type="button" aria-label="Cerrar" onClick={cerrar} className={bIcono}><X className="size-4" /></button>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto">
+
+            {vista === 'movimientos' ? (
+              <>
+                <div className="min-h-0 flex-1 overflow-y-auto">
+                  {mov.error && <div className="p-3"><Aviso>{mov.error} Se intentará de nuevo.</Aviso></div>}
+                  {!mov.error && !mov.movimientos.length && <Vacio icono={History} titulo="Aún no hay movimientos" detalle="Los pagos, órdenes, cajas y solicitudes aparecerán aquí." />}
+                  <ul className="divide-y divide-[var(--c-b)]">
+                    {mov.movimientos.slice(0, 30).map(m => <li key={m.id} className="flex items-start gap-3 px-4 py-2.5"><FilaMovimiento m={m} nuevo={m.id > sinLeerAlAbrir && !m.propio} /></li>)}
+                  </ul>
+                </div>
+                <div className="space-y-2.5 border-t border-[var(--c-b)] p-3">
+                  {AVISOS[mov.avisos] && <p role="status" className="flex items-start gap-2 text-[14px] text-[var(--c-m)]"><BellRing aria-hidden className={`mt-0.5 size-4 shrink-0 ${mov.avisos === 'activos' ? 'text-[var(--c-ok)]' : ''}`} />{AVISOS[mov.avisos]}</p>}
+                  {errorAvisos && <Aviso>{errorAvisos}</Aviso>}
+                  <div className="flex gap-2">
+                    {mov.avisos === 'inactivos' && <button type="button" className={`${bPrimario} flex-1`} disabled={activando} onClick={() => void activar()}>{activando ? 'Activando' : 'Activar avisos'}</button>}
+                    <button type="button" className={`${bSecundario} flex-1`} onClick={() => { cerrar(); irBitacora() }}>Ver bitácora</button>
+                  </div>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="min-h-0 flex-1 overflow-y-auto">
               {error && <div className="p-3"><Aviso>{error}</Aviso></div>}
               {!loading && !error && totalCount === 0 && <Vacio icono={CheckCircle} titulo="Todo en orden" detalle="Nadie vence en los próximos 5 días." />}
               {loading && clients.length === 0 && <div className="space-y-2 p-4">{[1, 2, 3].map(i => <div key={i} className="mf-esqueleto h-9" />)}</div>}
@@ -152,7 +172,9 @@ export default function NotificationBell({ onGoToCobros }: { onGoToCobros?: () =
                 )
               })}
             </div>
-            {totalCount > 0 && <div className="border-t border-[var(--c-b)] p-3"><button type="button" onClick={handleIrCobros} className={`${bPrimario} w-full`}>Ir a Cobranzas</button></div>}
+            {totalCount > 0 && <div className="border-t border-[var(--c-b)] p-3"><button type="button" onClick={() => { cerrar(); irCobranzas() }} className={`${bPrimario} w-full`}>Ir a Cobranzas</button></div>}
+              </>
+            )}
           </div>
         </>
       )}

@@ -1,7 +1,7 @@
 import { db } from '@/lib/db'
-import { computeAutoClassification } from '@/lib/classification'
 import { NextRequest, NextResponse } from 'next/server'
 import { safeError } from '@/lib/errors'
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server'
 export const dynamic = 'force-dynamic'
 
 export async function GET(req: Request) {
@@ -37,6 +37,8 @@ export async function GET(req: Request) {
 
 export async function POST(req: NextRequest) {
   try {
+    const quien = await quienOficina()
+    if (!quien) return sinSesion()
     // Validar Content-Type
     const ct = req.headers.get('content-type')
     if (!ct?.includes('application/json')) {
@@ -63,7 +65,15 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const result = await db.execute({
+    // Cliente que viene de una solicitud del formulario publico: se cierra en la misma operacion.
+    const solicitud = Number(b.solicitud_id) || 0
+    if (solicitud) {
+      const s = await db.execute({ sql: 'SELECT estado FROM solicitudes WHERE id = ?', args: [solicitud] })
+      if (!s.rows[0]) return NextResponse.json({ error: 'La solicitud ya no existe. Actualice la lista.' }, { status: 404 })
+      if (s.rows[0].estado === 'convertida') return NextResponse.json({ error: 'Esta solicitud ya se convirtió en cliente.' }, { status: 409 })
+    }
+    const titulo = solicitud ? 'Solicitud convertida en cliente' : 'Cliente nuevo', detalle = `${b.name}, ${b.plan}`
+    const [result] = await db.batch([{
       sql: `INSERT INTO clients
               (name,email,phone,cellphone,address,city,neighborhood,commune,
                consumption_date,payment_date,plan,plan_value,reference,status,classification,notes,
@@ -83,9 +93,12 @@ export async function POST(req: NextRequest) {
         b.puntos_tv ?? 0,
         b.suspension_reason ?? '',
       ]
-    })
+    },
+    ...(solicitud ? [{ sql: `UPDATE solicitudes SET estado='convertida', client_id=last_insert_rowid(), atendida_en=datetime('now'), atendida_por=? WHERE id=?`, args: [quien.usuario, solicitud] }] : []),
+    movimiento({ categoria: solicitud ? 'solicitudes' : 'clientes', accion: 'cliente_creado', titulo, detalle, quien, cliente: 'nuevo', ref: solicitud || null })], 'write')
     const rowId = result.lastInsertRowid?.toString() ?? '0'
     const nc    = await db.execute({ sql: 'SELECT * FROM clients WHERE id=?', args: [rowId] })
+    await avisar(titulo, detalle)
     return NextResponse.json({ client: nc.rows[0] }, { status: 201 })
   } catch (error) {
     return NextResponse.json({ error: safeError(error) }, { status: 500 })

@@ -1,118 +1,51 @@
+import { createHash } from 'crypto'
+import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
-import { NextRequest, NextResponse } from 'next/server'
-import { safeError } from '@/lib/errors'
+import { errorServidor, fallo, leerCuerpo } from '@/lib/cajas-server'
+import { PUBLICO, avisar, movimiento } from '@/lib/movimientos-server'
+import { TELEFONO, validarSolicitud } from '@/lib/solicitudes'
+
 export const dynamic = 'force-dynamic'
+// En la base, no en memoria: Vercel usa varias copias del servidor y cada una tendria su propia cuenta.
+const MAX_POR_ORIGEN = 8, MAX_TOTAL = 60
 
-// Rate limiting en memoria por IP — previene spam de registros
-const REG_RATE_LIMIT_MAX = 5
-const REG_RATE_LIMIT_WINDOW_MS = 60 * 60 * 1000 // 1 hora
-const regRateLimitMap = new Map<string, { count: number; firstAttempt: number }>()
-
-function checkRegRateLimit(ip: string): boolean {
-  if (!ip || ip === 'unknown') return true // no bloquear si no hay IP
-  const now = Date.now()
-  const entry = regRateLimitMap.get(ip)
-  if (!entry) { regRateLimitMap.set(ip, { count: 1, firstAttempt: now }); return true }
-  if (now - entry.firstAttempt > REG_RATE_LIMIT_WINDOW_MS) {
-    regRateLimitMap.set(ip, { count: 1, firstAttempt: now }); return true
-  }
-  if (entry.count >= REG_RATE_LIMIT_MAX) return false
-  entry.count++
-  return true
-}
-
-export async function POST(req: NextRequest) {
+/** Formulario publico. Crea una solicitud para revisar, nunca un cliente. */
+export async function POST(req: Request) {
+  const b = await leerCuerpo(req)
+  if (!b) return fallo('Solicitud no válida.', 400)
+  // Casilla invisible para personas: si llega llena, es un robot.
+  if (typeof b.sitio === 'string' && b.sitio) { console.warn('[registro] descartado por robot'); return NextResponse.json({ ok: true }, { status: 201 }) }
+  const v = validarSolicitud(b)
+  if ('error' in v) return NextResponse.json({ error: v.error, campo: v.campo }, { status: 400 })
+  const d = v.datos
+  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || req.headers.get('x-real-ip') || ''
+  // Se guarda una huella, no la direccion de internet de la persona.
+  const origen = ip ? createHash('sha256').update(`${process.env.JWT_SECRET}:${ip}`).digest('hex').slice(0, 24) : ''
   try {
-    // Validar Content-Type
-    const ct = req.headers.get('content-type')
-    if (!ct?.includes('application/json')) {
-      return NextResponse.json({ error: 'Content-Type inválido' }, { status: 415 })
-    }
+    const [plan, cuenta, repetida] = await db.batch([
+      { sql: 'SELECT name, price FROM plans WHERE name = ? AND active = 1', args: [d.plan] },
+      { sql: `SELECT COUNT(*) AS total, COALESCE(SUM(origen_hash = ? AND origen_hash <> ''), 0) AS suyas FROM solicitudes WHERE creado_en >= datetime('now', '-1 hour')`, args: [origen] },
+      { sql: `SELECT id FROM solicitudes WHERE cedula = ? AND direccion = ? COLLATE NOCASE AND plan = ? AND tv = ? AND estado IN ('nueva','contactada') LIMIT 1`, args: [d.cedula, d.direccion, d.plan, d.tv] },
+    ], 'read')
+    if (!plan.rows[0]) return NextResponse.json({ error: 'Ese plan ya no está disponible. Actualice la página y elija otro.', campo: 'plan' }, { status: 409 })
+    // Doble toque o reenvio: ya esta recibida, no se crea otra.
+    if (repetida.rows[0]) return NextResponse.json({ ok: true, numero: Number(repetida.rows[0].id) }, { status: 200 })
+    if (Number(cuenta.rows[0].suyas) >= MAX_POR_ORIGEN || Number(cuenta.rows[0].total) >= MAX_TOTAL)
+      return fallo(`Hay muchas solicitudes en este momento. Escríbanos por WhatsApp al ${TELEFONO}.`, 429)
 
-    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim()
-      || req.headers.get('x-real-ip')
-      || 'unknown'
-
-    // Rate limiting: máx 5 registros por IP por hora
-    if (!checkRegRateLimit(ip)) {
-      return NextResponse.json(
-        { error: 'Demasiadas solicitudes. Intente nuevamente en 1 hora.' },
-        { status: 429 }
-      )
-    }
-
-    const b = await req.json()
-
-    // Validaciones obligatorias con longitud máxima
-    if (!b.name?.trim() || String(b.name).length > 100)
-      return NextResponse.json({ error: 'Nombre requerido (máx 100 caracteres)' }, { status: 400 })
-    if (!b.cedula?.trim())
-      return NextResponse.json({ error: 'Cédula requerida' }, { status: 400 })
-    if (!b.cellphone?.trim())
-      return NextResponse.json({ error: 'Celular requerido' }, { status: 400 })
-    if (!b.address?.trim() || String(b.address).length > 200)
-      return NextResponse.json({ error: 'Dirección requerida (máx 200 caracteres)' }, { status: 400 })
-
-    // Validar formato cédula colombiana: solo dígitos, 6-10 chars
-    if (!/^[0-9]{6,10}$/.test(String(b.cedula).trim())) {
-      return NextResponse.json({ error: 'Formato de cédula inválido (solo dígitos, 6-10 caracteres)' }, { status: 400 })
-    }
-
-    // Validar formato celular colombiano: solo dígitos, 10 chars
-    if (!/^[0-9]{10}$/.test(String(b.cellphone).trim())) {
-      return NextResponse.json({ error: 'Formato de celular inválido (10 dígitos)' }, { status: 400 })
-    }
-
-    // Validar email si se proporciona
-    if (b.email && String(b.email).length > 0) {
-      if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(String(b.email)) || String(b.email).length > 100) {
-        return NextResponse.json({ error: 'Formato de email inválido' }, { status: 400 })
-      }
-    }
-
-    // Verificar celular duplicado
-    const dup = await db.execute({
-      sql: 'SELECT id FROM clients WHERE cellphone = ? LIMIT 1',
-      args: [b.cellphone.trim()],
-    })
-    if (dup.rows[0]) {
-      return NextResponse.json({
-        error: 'Este celular ya está registrado. Contáctanos al 333 728 8745.'
-      }, { status: 409 })
-    }
-
-    // Verificar cédula duplicada
-    const dupCedula = await db.execute({
-      sql: 'SELECT id FROM clients WHERE cedula = ? LIMIT 1',
-      args: [b.cedula.trim()],
-    })
-    if (dupCedula.rows[0]) {
-      return NextResponse.json({
-        error: 'Esta cédula ya está registrada. Contáctanos al 333 728 8745.'
-      }, { status: 409 })
-    }
-
-    const result = await db.execute({
-      sql: `INSERT INTO clients
-              (name, email, phone, cellphone, address, city, neighborhood, commune,
-               consumption_date, payment_date, plan, plan_value, reference, status,
-               classification, notes, cedula, punto_referencia, foto_fachada,
-               telefono_alternativo, fecha_instalacion, incluye_tv, dia_pago,
-               referido_nombre, referido_telefono, puntos_tv, ip_address)
-            VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-      args: [
-        b.name.trim(), b.email?.trim() ?? '', b.phone?.trim() ?? '', b.cellphone.trim(),
-        b.address.trim(), b.city?.trim() ?? 'Medellín', b.neighborhood?.trim() ?? '', b.commune?.trim() ?? '',
-        '', '', '', 0, '', 'active',
-        'SIN_FECHA', 'Registro via formulario público', b.cedula.trim(),
-        b.punto_referencia?.trim() ?? '', '', b.telefono_alternativo?.trim() ?? '',
-        '', 0, '', '', '', 0, ip,
-      ],
-    })
-
-    const rowId = result.lastInsertRowid?.toString() ?? '0'
-    return NextResponse.json({ ok: true, id: rowId }, { status: 201 })
-  } catch (error) {
-    return NextResponse.json({ error: safeError(error) }, { status: 500 })
+    const valor = Number(plan.rows[0].price) + d.tv
+    const titulo = 'Solicitud de instalación', detalle = `${d.nombre}, ${d.plan}${d.tv ? ' con MediTV' : ''}, ${d.barrio}`
+    const [r] = await db.batch([
+      {
+        sql: `INSERT INTO solicitudes (nombre, cedula, celular, alternativo, correo, direccion, referencia, barrio, comuna, ciudad, plan, plan_valor, tv, autorizo_en, origen_hash)
+              VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,datetime('now'),?)`,
+        args: [d.nombre, d.cedula, d.celular, d.alternativo, d.correo, d.direccion, d.referencia, d.barrio, d.comuna, d.ciudad, d.plan, valor, d.tv, origen],
+      },
+      movimiento({ categoria: 'solicitudes', accion: 'solicitud_recibida', titulo, detalle, quien: PUBLICO, ref: 'nuevo' }),
+    ], 'write')
+    await avisar(titulo, detalle)
+    return NextResponse.json({ ok: true, numero: Number(r.lastInsertRowid) }, { status: 201 })
+  } catch (e) {
+    return errorServidor(e, 'POST /api/registro')
   }
 }

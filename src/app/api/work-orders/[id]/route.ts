@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server';
+import { ESTADO_ORDEN, TAREA } from '@/lib/movimientos';
 
 export async function GET(
   _req: NextRequest,
@@ -47,6 +49,8 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const quien = await quienOficina();
+    if (!quien) return sinSesion();
     const { id } = await params;
     const db = getDb();
     const body = await req.json();
@@ -57,7 +61,27 @@ export async function PUT(
     } = body;
     // tech_resultado NO se toca aqui — solo el portal tecnico lo escribe
 
-    await db.execute({
+    const previa = await db.execute({ sql: 'SELECT w.*, c.name AS cliente, t.name AS tecnico FROM work_orders w LEFT JOIN clients c ON c.id = w.client_id LEFT JOIN technicians t ON t.id = w.technician_id WHERE w.id = ?', args: [id] });
+    const o = previa.rows[0];
+    if (!o) return NextResponse.json({ error: 'Esa orden ya no existe' }, { status: 404 });
+    let tecnicoNuevo = String(o.tecnico ?? '');
+    if (Number(technician_id) !== Number(o.technician_id)) {
+      const t = await db.execute({ sql: 'SELECT name FROM technicians WHERE id = ?', args: [technician_id] });
+      if (!t.rows[0]) return NextResponse.json({ error: 'Ese técnico ya no existe' }, { status: 404 });
+      tecnicoNuevo = String(t.rows[0].name);
+    }
+    const x = (v: unknown) => String(v ?? '').trim().slice(0, 120);
+    const estado = (v: unknown) => ESTADO_ORDEN[x(v)] ?? x(v);
+    const cambios = ([
+      ['Estado', estado(o.status), estado(status || 'pending')], ['Técnico', x(o.tecnico), tecnicoNuevo], ['Tarea', TAREA[x(o.task_type)] ?? x(o.task_type), TAREA[x(task_type)] ?? x(task_type)],
+      ['Fecha', x(o.scheduled_date), x(scheduled_date)], ['Hora', x(o.scheduled_time), x(scheduled_time)], ['Prioridad', x(o.priority), x(priority || 'normal')],
+      ['Descripción', x(o.task_description), x(task_description)], ['Notas', x(o.notes), x(notes)],
+      ['WhatsApp al cliente', Number(o.whatsapp_client_sent) ? 'Enviado' : 'Sin enviar', Number(whatsapp_client_sent) ? 'Enviado' : 'Sin enviar'],
+    ] as const).filter(([, a, d]) => a !== d).map(([campo, antes, despues]) => ({ campo, antes, despues }));
+    const titulo = cambios[0]?.campo === 'Estado' ? `Orden ${cambios[0].despues.toLowerCase()}` : 'Orden editada';
+    const detalle = `${o.order_number ?? `n.º ${id}`}, ${o.cliente ?? 'cliente eliminado'}`;
+
+    await db.batch([{
       sql: `UPDATE work_orders
             SET technician_id=?, client_id=?, task_type=?, task_description=?,
                 priority=?, scheduled_date=?, scheduled_time=?, status=?,
@@ -72,7 +96,8 @@ export async function PUT(
         foto_referencia ?? '',
         id
       ]
-    });
+    }, ...(cambios.length ? [movimiento({ categoria: 'ordenes', accion: 'orden_editada', titulo, detalle, quien, cliente: Number(client_id), ref: Number(id), cambios })] : [])], 'write');
+    if (cambios.length) await avisar(titulo, detalle);
 
     return NextResponse.json({ message: 'Orden actualizada' });
   } catch (e) {
@@ -86,11 +111,21 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const quien = await quienOficina();
+    if (!quien) return sinSesion();
     const { id } = await params;
     const db = getDb();
-    // Eliminar evidencias primero (FK constraint)
-    await db.execute({ sql: 'DELETE FROM service_evidence WHERE work_order_id=?', args: [id] });
-    await db.execute({ sql: 'DELETE FROM work_orders WHERE id=?', args: [id] });
+    const previa = await db.execute({ sql: 'SELECT w.order_number, w.client_id, w.task_type, c.name AS cliente FROM work_orders w LEFT JOIN clients c ON c.id = w.client_id WHERE w.id = ?', args: [id] });
+    const o = previa.rows[0];
+    if (!o) return NextResponse.json({ error: 'Esa orden ya no existe' }, { status: 404 });
+    const detalle = `${o.order_number ?? `n.º ${id}`}, ${TAREA[String(o.task_type)] ?? o.task_type}, ${o.cliente ?? 'cliente eliminado'}`;
+    // Primero las evidencias (FK). Todo o nada.
+    await db.batch([
+      { sql: 'DELETE FROM service_evidence WHERE work_order_id=?', args: [id] },
+      { sql: 'DELETE FROM work_orders WHERE id=?', args: [id] },
+      movimiento({ categoria: 'ordenes', accion: 'orden_eliminada', titulo: 'Orden eliminada', detalle, quien, cliente: Number(o.client_id), ref: Number(id) }),
+    ], 'write');
+    await avisar('Orden eliminada', detalle);
     return NextResponse.json({ message: 'Orden eliminada' });
   } catch (e) {
     console.error('[DELETE /api/work-orders/[id]]', e);

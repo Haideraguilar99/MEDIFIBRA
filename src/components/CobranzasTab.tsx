@@ -211,7 +211,7 @@ export default function CobranzasTab() {
       const destino = `https://wa.me/57${phone}?text=${msg}`
       if (ventana) ventana.location.href = destino
       else window.open(destino, '_blank')
-      await fetch('/api/notifications/log', {
+      const registro = await fetch('/api/notifications/log', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -219,9 +219,11 @@ export default function CobranzasTab() {
           type: 'cobro_enviado', message: `Cobranza enviada a ${c.name}`, status: 'sent',
         }),
       })
+      if (!registro.ok) throw new Error('HTTP ' + registro.status)
       setCobradoTs(prev => ({ ...prev, [c.id]: new Date().toISOString() }))
     } catch (e) {
       console.error('[CobranzasTab] error enviando:', e)
+      alert('El cobro de ' + c.name + ' no quedó registrado. Revise la conexión y si el mensaje salió por WhatsApp.')
     } finally {
       setSending(null)
     }

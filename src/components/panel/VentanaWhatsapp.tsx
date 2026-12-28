@@ -17,12 +17,13 @@ export default function VentanaWhatsapp({ cliente, cerrar }: { cliente: Client; 
     setEnviando(true)
     window.open(`https://wa.me/57${(cliente.cellphone ?? '').replace(/\D/g, '')}?text=${encodeURIComponent(mensaje)}`, '_blank')
     try {
-      await fetch('/api/notifications/log', {
+      const r = await fetch('/api/notifications/log', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ client_id: cliente.id, channel: 'whatsapp', type: 'payment_reminder', message: mensaje, status: 'sent' }),
       })
+      if (!r.ok) throw new Error('HTTP ' + r.status)
       toast.success(`WhatsApp abierto para ${cliente.name}`)
-    } catch {}
+    } catch (e) { console.error('[whatsapp]', e); toast.error('WhatsApp se abrió, pero el envío no quedó registrado.') }
     cerrar()
   }
 

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server';
 
 export async function GET(
   _req: NextRequest,
@@ -27,6 +28,8 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const quien = await quienOficina();
+    if (!quien) return sinSesion();
     const { id } = await params;
     const db = getDb();
     const body = await req.json();
@@ -39,7 +42,7 @@ export async function PUT(
       return NextResponse.json({ error: 'El nombre es requerido' }, { status: 400 });
     }
 
-    await db.execute({
+    await db.batch([{
       sql: `UPDATE technicians
             SET name=?, cedula=?, phone=?, cellphone=?, email=?,
                 photo_url=?, role=?, specialty=?, status=?, notes=?
@@ -49,7 +52,8 @@ export async function PUT(
         photo_url || '', role || 'Técnico', specialty || '', status || 'active',
         notes || '', id
       ]
-    });
+    }, movimiento({ categoria: 'tecnicos', accion: 'tecnico_editado', titulo: 'Datos de técnico editados', detalle: name.trim(), quien, ref: Number(id) })], 'write');
+    await avisar('Datos de técnico editados', name.trim());
 
     return NextResponse.json({ message: 'Técnico actualizado' });
   } catch (e) {
@@ -63,8 +67,13 @@ export async function DELETE(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    const quien = await quienOficina();
+    if (!quien) return sinSesion();
     const { id } = await params;
     const db = getDb();
+    const t = await db.execute({ sql: 'SELECT name FROM technicians WHERE id = ?', args: [id] });
+    if (!t.rows[0]) return NextResponse.json({ error: 'Ese técnico ya no existe' }, { status: 404 });
+    const nombre = String(t.rows[0].name);
 
     // Verificar si tiene órdenes activas
     const active = await db.execute({
@@ -80,7 +89,11 @@ export async function DELETE(
       );
     }
 
-    await db.execute({ sql: 'DELETE FROM technicians WHERE id=?', args: [id] });
+    await db.batch([
+      { sql: 'DELETE FROM technicians WHERE id=?', args: [id] },
+      movimiento({ categoria: 'tecnicos', accion: 'tecnico_eliminado', titulo: 'Técnico eliminado', detalle: nombre, quien, ref: Number(id) }),
+    ], 'write');
+    await avisar('Técnico eliminado', nombre);
     return NextResponse.json({ message: 'Técnico eliminado' });
   } catch (e) {
     console.error('[DELETE /api/technicians/[id]]', e);

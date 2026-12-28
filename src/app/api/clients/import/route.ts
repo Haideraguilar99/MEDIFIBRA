@@ -1,7 +1,7 @@
 import { db } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
-import { getSession } from '@/lib/auth'
 import { safeError } from '@/lib/errors'
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server'
 export const dynamic = 'force-dynamic'
 
 // Valores permitidos para validación
@@ -13,10 +13,8 @@ const IMPORT_MAX     = 1000  // máximo registros por importación
 export async function POST(req: NextRequest) {
   try {
     // Autenticación obligatoria — solo admin puede importar
-    const session = await getSession()
-    if (!session) {
-      return NextResponse.json({ error: 'No autorizado' }, { status: 401 })
-    }
+    const quien = await quienOficina()
+    if (!quien) return sinSesion()
 
     // Validar Content-Type
     const ct = req.headers.get('content-type')
@@ -126,6 +124,10 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Son muchas filas sueltas: aqui queda un solo movimiento con el total.
+    const detalle = `${inserted} creados, ${skipped} omitidos, ${errors.length} con error`
+    await db.execute(movimiento({ categoria: 'clientes', accion: 'clientes_importados', titulo: 'Importación de clientes', detalle, quien }))
+    await avisar('Importación de clientes', detalle)
     return NextResponse.json({ inserted, skipped, errors })
   } catch (error) {
     console.error('[import] Error general:', error)

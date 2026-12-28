@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server'
 import { db } from '@/lib/db'
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server'
 import { validarCaja } from '@/lib/cajas'
 import { buscarCaja, errorServidor, esRepetido, exigirOficina, fallo, leerCuerpo, leerId } from '@/lib/cajas-server'
 
@@ -33,6 +34,8 @@ export async function GET(_: Request, { params }: Ctx) {
 export async function PUT(req: Request, { params }: Ctx) {
   const s = await exigirOficina()
   if ('rechazo' in s) return s.rechazo
+  const quien = await quienOficina()
+  if (!quien) return sinSesion()
   const id = leerId((await params).id)
   const b = await leerCuerpo(req)
   if (!id || !b) return fallo('Solicitud no válida.', 400)
@@ -44,13 +47,17 @@ export async function PUT(req: Request, { params }: Ctx) {
     if (!c) return fallo('Esa caja ya no existe.', 404)
     const antes = { numero: c.numero, referencia: c.referencia, barrio: c.barrio }
     if (JSON.stringify(antes) !== JSON.stringify(v.datos)) {
+      const cambios = ([['Número', antes.numero, numero], ['Referencia', antes.referencia, referencia], ['Barrio', antes.barrio, barrio]] as const)
+        .filter(([, a, d]) => a !== d).map(([campo, a, d]) => ({ campo, antes: a, despues: d }))
       await db.batch([
         { sql: `UPDATE cajas SET numero=?, referencia=?, barrio=?, actualizado_en=datetime('now') WHERE id=?`, args: [numero, referencia, barrio, id] },
         {
           sql: `INSERT INTO historial_cajas (entidad, entidad_id, accion, antes, despues, usuario) VALUES ('caja',?,'editar',?,?,?)`,
           args: [id, JSON.stringify(antes), JSON.stringify(v.datos), s.usuario],
         },
+        movimiento({ categoria: 'red', accion: 'caja_editada', titulo: `Caja ${numero} editada`, detalle: barrio, quien, ref: id, cambios }),
       ], 'write')
+      await avisar(`Caja ${numero} editada`, barrio)
     }
     return NextResponse.json({ caja: { ...c, ...v.datos } })
   } catch (e) {

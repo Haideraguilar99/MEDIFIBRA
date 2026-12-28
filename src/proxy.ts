@@ -34,7 +34,9 @@ export async function proxy(req: NextRequest) {
   }
 
   try {
-    await jwtVerify(token, SECRET)
+    const { payload } = await jwtVerify(token, SECRET)
+    // El portal /tecnico firma con esta misma llave: su sesion no sirve para entrar al panel.
+    if (typeof payload.username !== 'string') throw new Error('La sesión no es de la oficina')
     return NextResponse.next()
   } catch {
     if (pathname.startsWith('/api/'))
@@ -44,5 +46,5 @@ export async function proxy(req: NextRequest) {
 }
 
 export const config = {
-  matcher: ['/((?!_next/static|_next/image|favicon.ico|logo.png|icons|fondoM.png|QR.jpg|bancolombia.png|bre-b.png|logofact.jpeg|medifibrasas.png|medifibra_sin_fondo_1050.png|simbolo-medifibra.png).*)']
+  matcher: ['/((?!_next/static|_next/image|favicon.ico|sw.js|logo.png|icons|fondoM.png|QR.jpg|bancolombia.png|bre-b.png|logofact.jpeg|medifibrasas.png|medifibra_sin_fondo_1050.png|simbolo-medifibra.png).*)']
 }

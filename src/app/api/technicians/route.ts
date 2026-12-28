@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getDb } from '@/lib/db';
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server';
 
 export async function GET() {
   try {
@@ -16,6 +17,8 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const quien = await quienOficina();
+    if (!quien) return sinSesion();
     // Validar Content-Type
     const ct = req.headers.get('content-type')
     if (!ct?.includes('application/json')) {
@@ -33,7 +36,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'El nombre es requerido' }, { status: 400 });
     }
 
-    const result = await db.execute({
+    const [result] = await db.batch([{
       sql: `INSERT INTO technicians
               (name, cedula, phone, cellphone, email, photo_url, role, specialty, status, notes)
             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -49,7 +52,8 @@ export async function POST(req: NextRequest) {
         status || 'active',
         notes || ''
       ]
-    });
+    }, movimiento({ categoria: 'tecnicos', accion: 'tecnico_creado', titulo: 'Técnico nuevo', detalle: name.trim(), quien, ref: 'nuevo' })], 'write');
+    await avisar('Técnico nuevo', name.trim());
 
     return NextResponse.json({
       id: result.lastInsertRowid?.toString() ?? '0',

@@ -13,7 +13,8 @@ export async function GET() {
         SELECT id, name, COALESCE(cedula,'') AS cedula, COALESCE(address,'') AS address,
                COALESCE(neighborhood,'') AS neighborhood, COALESCE(commune,'') AS commune,
                status, COALESCE(classification,'') AS classification,
-               COALESCE(precinto,'') AS precinto, caja_id
+               COALESCE(precinto,'') AS precinto, caja_id,
+               COALESCE(ip_address,'') AS ip_address, COALESCE(ip_confirmada,'') AS ip_confirmada, ip_confirmada_en, ip_confirmada_por
         FROM clients ORDER BY name COLLATE NOCASE, id`),
       listarCajas(),
     ])

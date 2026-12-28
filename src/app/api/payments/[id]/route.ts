@@ -3,6 +3,9 @@ import { computeClassification } from '@/lib/classification'
 import { NextRequest, NextResponse } from 'next/server'
 import { safeError } from '@/lib/errors'
 import { copiarAnulados } from '@/lib/anulados'
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server'
+import { MEDIOS, limpiarMedio, nombreMedio } from '@/lib/medios'
+import { pesos } from '@/lib/movimientos'
 export const dynamic = 'force-dynamic'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -42,6 +45,8 @@ async function reclasificar(clientIdRaw: unknown): Promise<string | null> {
 export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   try {
+    const quien = await quienOficina()
+    if (!quien) return sinSesion()
     const body = await req.json()
     if (body.client_id == null || body.amount == null || body.period == null) {
       return NextResponse.json({ error: 'client_id, amount y period son requeridos' }, { status: 400 })
@@ -55,17 +60,30 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
     }
     const status = body.status === 'pending' ? 'pending' : 'paid'
 
-    const prev = await db.execute({ sql: 'SELECT client_id FROM payments WHERE id = ?', args: [id] })
+    const prev = await db.execute({ sql: 'SELECT p.*, c.name AS cliente FROM payments p LEFT JOIN clients c ON c.id = p.client_id WHERE p.id = ?', args: [id] })
     if (prev.rows[0] == null) {
       return NextResponse.json({ error: 'Pago no encontrado' }, { status: 404 })
     }
-    const oldClientId = Number(prev.rows[0].client_id)
+    const p0 = prev.rows[0]
+    const oldClientId = Number(p0.client_id)
+    // Un medio antiguo se conserva; uno nuevo tiene que ser de la lista.
+    const medio = body.method == null ? limpiarMedio(p0.method) : limpiarMedio(body.method)
+    if (medio !== limpiarMedio(p0.method) && !(MEDIOS as readonly string[]).includes(medio)) {
+      return NextResponse.json({ error: 'El medio de pago no es válido' }, { status: 400 })
+    }
+    const cambios = ([
+      ['Valor', pesos(p0.amount), pesos(amount)], ['Ciclo', String(p0.period), String(body.period).trim()],
+      ['Medio', nombreMedio(p0.method), nombreMedio(medio)], ['Estado', p0.status === 'paid' ? 'Recibido' : 'Pendiente', status === 'paid' ? 'Recibido' : 'Pendiente'],
+      ['Cliente n.º', String(oldClientId), String(body.client_id)],
+    ] as const).filter(([, a, d]) => a !== d).map(([campo, antes, despues]) => ({ campo, antes, despues }))
+    const titulo = `Pago de ${pesos(amount)} corregido`, detalle = String(p0.cliente ?? '')
 
-    await db.execute({
+    await db.batch([{
       sql: `UPDATE payments SET client_id=?, amount=?, period=?, method=?, status=?, notes=? WHERE id=?`,
       args: [body.client_id, amount, String(body.period).trim(),
-             body.method ?? 'efectivo', status, body.notes ?? '', id],
-    })
+             medio, status, body.notes ?? '', id],
+    }, movimiento({ categoria: 'pagos', accion: 'pago_corregido', titulo, detalle, quien, cliente: Number(body.client_id), ref: Number(id), cambios })], 'write')
+    await avisar(titulo, detalle)
 
     await reclasificar(body.client_id)
     if (oldClientId !== Number(body.client_id)) await reclasificar(oldClientId)
@@ -88,15 +106,21 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ id: 
 export async function DELETE(_: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params
   try {
-    const prev = await db.execute({ sql: 'SELECT client_id FROM payments WHERE id = ?', args: [id] })
+    const quien = await quienOficina()
+    if (!quien) return sinSesion()
+    const prev = await db.execute({ sql: 'SELECT p.*, c.name AS cliente FROM payments p LEFT JOIN clients c ON c.id = p.client_id WHERE p.id = ?', args: [id] })
     if (prev.rows[0] == null) {
       return NextResponse.json({ error: 'Pago no encontrado' }, { status: 404 })
     }
+    const titulo = `Pago de ${pesos(prev.rows[0].amount)} anulado`
+    const detalle = `${prev.rows[0].cliente ?? 'Cliente eliminado'}, ciclo ${prev.rows[0].period}, ${nombreMedio(prev.rows[0].method)}`
     // Regla: ningun pago se borra sin copiarlo antes. Las dos cosas van juntas o no van.
     await db.batch([
       { sql: copiarAnulados('id = ?'), args: ['Eliminado desde el panel', id] },
       { sql: 'DELETE FROM payments WHERE id = ?', args: [id] },
+      movimiento({ categoria: 'pagos', accion: 'pago_anulado', titulo, detalle, quien, cliente: Number(prev.rows[0].client_id), ref: Number(id) }),
     ], 'write')
+    await avisar(titulo, detalle)
     const nueva = await reclasificar(prev.rows[0].client_id)
     return NextResponse.json({ success: true, classification: nueva })
   } catch (error) {

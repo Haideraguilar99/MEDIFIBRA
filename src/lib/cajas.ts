@@ -30,7 +30,14 @@ export type ClientePrecinto = {
   classification: string
   precinto: string
   caja_id: number | null
+  ip_address: string
+  ip_confirmada: string
+  ip_confirmada_en: string | null
+  ip_confirmada_por: string | null
 }
+
+/** La confirmacion vale solo para la IP que se comprobo: si la IP cambia, deja de valer. */
+export const ipConfirmada = (c: { ip_address?: string | null; ip_confirmada?: string | null }) => !!c.ip_address?.trim() && c.ip_address.trim() === (c.ip_confirmada ?? '').trim()
 
 export type ClienteDeCaja = {
   id: number

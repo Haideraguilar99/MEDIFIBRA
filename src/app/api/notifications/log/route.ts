@@ -1,10 +1,13 @@
 import { db } from '@/lib/db'
 import { NextRequest, NextResponse } from 'next/server'
 import { safeError } from '@/lib/errors'
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server'
 export const dynamic = 'force-dynamic'
 
 export async function POST(req: NextRequest) {
   try {
+    const quien = await quienOficina()
+    if (!quien) return sinSesion()
     // Validar Content-Type
     const ct = req.headers.get('content-type')
     if (!ct?.includes('application/json')) {
@@ -20,7 +23,9 @@ export async function POST(req: NextRequest) {
       )
     }
 
-    const result = await db.execute({
+    const c = await db.execute({ sql: 'SELECT name FROM clients WHERE id = ?', args: [b.client_id] })
+    const titulo = b.type === 'cobro_enviado' ? 'Cobro enviado por WhatsApp' : 'Mensaje de WhatsApp abierto', detalle = String(c.rows[0]?.name ?? '')
+    const [result] = await db.batch([{
       sql: `INSERT INTO notifications_log
               (client_id, channel, type, message, status, sent_at)
             VALUES (?, ?, ?, ?, ?, datetime('now'))`,
@@ -31,7 +36,8 @@ export async function POST(req: NextRequest) {
         b.message ?? '',
         b.status ?? 'sent',
       ],
-    })
+    }, movimiento({ categoria: 'pagos', accion: 'mensaje', titulo, detalle, quien, cliente: Number(b.client_id) })], 'write')
+    await avisar(titulo, detalle)
 
     return NextResponse.json({
       success: true,

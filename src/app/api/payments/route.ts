@@ -2,6 +2,9 @@ import { db } from '@/lib/db'
 import { computeClassification, nextPeriodToPay, bogotaToday } from '@/lib/classification'
 import { NextRequest, NextResponse } from 'next/server'
 import { safeError } from '@/lib/errors'
+import { avisar, movimiento, quienOficina, sinSesion } from '@/lib/movimientos-server'
+import { MEDIOS, limpiarMedio, nombreMedio } from '@/lib/medios'
+import { pesos } from '@/lib/movimientos'
 export const dynamic = 'force-dynamic'
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -45,6 +48,8 @@ export async function GET() {
 
 export async function POST(req: NextRequest) {
   try {
+    const quien = await quienOficina()
+    if (!quien) return sinSesion()
     const ct = req.headers.get('content-type') ?? ''
     if (ct.includes('application/json') === false) {
       return NextResponse.json({ error: 'Content-Type debe ser application/json' }, { status: 415 })
@@ -61,9 +66,14 @@ export async function POST(req: NextRequest) {
     }
 
     const payStatus = body.status === 'pending' ? 'pending' : 'paid'
+    // El medio decide si cuenta como efectivo o transferencia: no se acepta uno desconocido.
+    const medio = limpiarMedio(body.method ?? 'efectivo')
+    if (!(MEDIOS as readonly string[]).includes(medio)) {
+      return NextResponse.json({ error: 'El medio de pago no es válido' }, { status: 400 })
+    }
 
     const clientRow = await db.execute({
-      sql: 'SELECT classification, dia_pago, created_at FROM clients WHERE id = ?',
+      sql: 'SELECT name, classification, dia_pago, created_at FROM clients WHERE id = ?',
       args: [body.client_id],
     })
     if (clientRow.rows[0] == null) {
@@ -123,18 +133,20 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const result = await db.execute({
+    const titulo = `${payStatus === 'paid' ? 'Pago' : 'Pago pendiente'} de ${pesos(amount)} en ${nombreMedio(medio)}`
+    const detalle = `${clientRow.rows[0].name}, cubre ${period}${body.force === true ? '. Registrado a pesar del aviso de pago repetido' : ''}`
+    const [result] = await db.batch([{
       sql: `INSERT INTO payments (client_id, amount, period, method, status, notes)
             VALUES (?, ?, ?, ?, ?, ?)`,
       args: [
         body.client_id,
         amount,
         period,
-        body.method ?? 'efectivo',
+        medio,
         payStatus,
         body.notes ?? '',
       ],
-    })
+    }, movimiento({ categoria: 'pagos', accion: 'pago_registrado', titulo, detalle, quien, cliente: Number(body.client_id), ref: 'nuevo' })], 'write')
     const rowId = result.lastInsertRowid?.toString() ?? '0'
 
     const lastPaid = await db.execute({
@@ -170,6 +182,7 @@ export async function POST(req: NextRequest) {
       args: [body.client_id],
     })
 
+    await avisar(titulo, detalle)
     return NextResponse.json({
       payment:               newPayment.rows[0],
       client:                updatedClient.rows[0],
