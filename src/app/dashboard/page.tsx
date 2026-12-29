@@ -6,6 +6,7 @@ import CobranzasTab from '@/components/CobranzasTab'
 import ReportesTab  from '@/components/ReportesTab';
 import PrecintosTab from '@/components/PrecintosTab'
 import MapaTab from '@/components/MapaTab'
+import BotonMas, { type Accion } from '@/components/panel/BotonMas'
 import Bitacora from '@/components/panel/Bitacora'
 import Solicitudes from '@/components/panel/Solicitudes'
 import { useMovimientos } from '@/components/panel/useMovimientos'
@@ -68,6 +69,8 @@ export default function Dashboard() {
   const [estado,  setEstado]  = useState<EstadoDatos>({ ok:null, hora:'' })
   const [tab,     setTab]     = useState<TabKey>('dashboard')
   const [filtros, setFiltros] = useState<Filtros>(SIN_FILTROS)
+  // Atajo del boton + en curso. El numero vuelve a montar la pantalla aunque ya estuviera abierta.
+  const [atajo, setAtajo] = useState<{ accion:Accion; n:number }|null>(null)
   const [casosRed, setCasosRed] = useState(0)
   const [nuevasSol, setNuevasSol] = useState(0)
   // Solicitud del formulario publico que se esta convirtiendo en cliente.
@@ -202,7 +205,13 @@ export default function Dashboard() {
   }
   const nuevoCliente = () => { setSolicitud(null); setEditClient(null); setForm(EMPTY_CLIENT); setErrorForm(''); setShowModal(true) }
   const contraer = () => setContraido(v => { try { localStorage.setItem('mf_menu', v ? 'abierto' : 'contraido') } catch {} ; return !v })
-  const irA = (t:TabKey) => { setTab(t); setSidebarOpen(false); window.scrollTo(0,0) }
+  const irA = (t:TabKey) => { setAtajo(null); setTab(t); setSidebarOpen(false); window.scrollTo(0,0) }
+
+  const hacerAtajo = (accion:Accion) => {
+    irA(accion==='cliente' ? 'clients' : accion==='pago' ? 'payments' : 'tecnicos')
+    if (accion==='cliente') nuevoCliente()
+    else setAtajo({ accion, n:Date.now() })
+  }
 
   const handleLogout = async () => { await fetch('/api/auth/logout',{method:'POST'}); router.push('/login'); router.refresh() }
 
@@ -219,7 +228,7 @@ export default function Dashboard() {
           <NotificationBell mov={mov} irCobranzas={()=>irA('cobranzas')} irBitacora={()=>irA('bitacora')}/>
         </Barra>
 
-      <main className={tab==='mapa'?'w-full flex-1':'mx-auto w-full max-w-[1440px] flex-1 p-3 sm:p-6'}>
+      <main className={tab==='mapa'?'w-full flex-1':'mx-auto w-full max-w-[1440px] flex-1 p-3 pb-24 sm:p-6 sm:pb-28'}>
         {estado.ok===false&&(
           <div role="alert" className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-lg px-3 py-2 text-[15px] font-medium" style={{backgroundColor:'var(--c-ers)',color:'var(--c-er)'}}>
             {clients.length?'No se pudieron actualizar los datos. Lo que ve puede estar desactualizado.':'No se pudieron cargar los datos.'}
@@ -236,10 +245,10 @@ export default function Dashboard() {
         {tab==='suspendidos'&&(<Suspendidos ver={id=>setViewClient(clients.find(c=>c.id===id)??null)}/>)}
         {tab==='recoger'&&(<RecogerEquipo ver={id=>setViewClient(clients.find(c=>c.id===id)??null)} editar={id=>{const c=clients.find(x=>x.id===id);if(c)openEditClient(c)}} whatsapp={id=>setWAClient(clients.find(c=>c.id===id)??null)} irOrdenes={()=>irA('tecnicos')}/>)}
         {tab==='sin_fecha'&&(<SinFecha clientes={sinFecha} colorPlan={getPlanColor} ver={setViewClient} editar={openEditClient} whatsapp={setWAClient}/>)}
-        {tab==='payments'&&(<PagosTab key={tab}/>)}
+        {tab==='payments'&&(<PagosTab key={`${tab}-${atajo?.n ?? 0}`} registrar={atajo?.accion==='pago'}/>)}
         {tab==='cobranzas'&&(<CobranzasTab key={tab}/>)}
         {tab==='reports'&&(<ReportesTab key={tab}/>)}
-        {tab==='tecnicos'&&(<TecnicosTab/>)}
+        {tab==='tecnicos'&&(<TecnicosTab key={`${tab}-${atajo?.n ?? 0}`} nuevaOrden={atajo?.accion==='orden'}/>)}
         {tab==='resultados'&&(<ResultadosTab dark={dark} BG={BG} CARD={CARD} CARD2={CARD2} BORDER={BORDER} TEXT={TEXT} MUTED={MUTED}/>)}
         {tab==='precintos'&&(<PrecintosTab key={tab} dark={dark}/>)}
         {tab==='depuracion'&&(<DepuracionRed key={tab} clientes={clients} ver={id=>setViewClient(clients.find(c=>c.id===id)??null)} irPagos={()=>irA('payments')} cambio={()=>{fetchClients();fetchRed()}}/>)}
@@ -250,6 +259,7 @@ export default function Dashboard() {
       </main>
       </div>
 
+      <BotonMas hacer={hacerAtajo} subir={tab==='mapa'}/>
       {viewClient&&(<FichaCliente cliente={viewClient} cerrar={()=>setViewClient(null)} editar={()=>{openEditClient(viewClient);setViewClient(null)}} whatsapp={()=>{setWAClient(viewClient);setViewClient(null)}}/>)}
       {waClient&&(<VentanaWhatsapp key={waClient.id} cliente={waClient} cerrar={()=>setWAClient(null)}/>)}
       {showModal&&(<FormCliente form={form} setForm={setForm} plans={plans} editando={!!editClient} error={errorForm} guardando={savingClient} guardar={handleSaveClient} cerrar={()=>setShowModal(false)}/>)}

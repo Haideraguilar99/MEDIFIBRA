@@ -70,7 +70,8 @@ const Fotos = ({ lista }:{ lista:string[] }) => (
   <div className="mt-1.5 grid grid-cols-3 gap-2">{lista.map((u,i)=><a key={i} href={u} target="_blank" rel="noreferrer"><img src={u} alt={`Foto ${i+1}`} className="aspect-square w-full rounded-lg border border-[var(--c-b)] object-cover" onError={e=>{(e.target as HTMLImageElement).style.display='none';}}/></a>)}</div>
 );
 
-export default function TecnicosTab() {
+/** Con nuevaOrden, abre de una vez el formulario de la orden. */
+export default function TecnicosTab({ nuevaOrden = false }: { nuevaOrden?: boolean }) {
   const [technicians,setTechnicians]=useState<Technician[]>([]);
   const [workOrders,setWorkOrders]=useState<WorkOrder[]>([]);
   const [loadT,setLoadT]=useState(false);
@@ -82,7 +83,7 @@ export default function TecnicosTab() {
   const [showTM,setShowTM]=useState(false);
   const [editT,setEditT]=useState<Technician|null>(null);
   const [tForm,setTForm]=useState({...EMPTY_T});
-  const [showOM,setShowOM]=useState(false);
+  const [showOM,setShowOM]=useState(nuevaOrden);
   const [editO,setEditO]=useState<WorkOrder|null>(null);
   const [viewOrder,setViewOrder]=useState<WorkOrder|null>(null);
   const [oForm,setOForm]=useState({...EMPTY_O});

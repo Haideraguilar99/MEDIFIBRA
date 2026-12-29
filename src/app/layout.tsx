@@ -16,10 +16,8 @@ const inter = localFont({
 export const metadata: Metadata = {
   title: 'MEDIFIBRA — Sistema de Gestión',
   description: 'Plataforma de administración de clientes y servicios de fibra óptica',
-  icons: {
-    icon: '/logofact.jpeg',
-    apple: '/logofact.jpeg',
-  },
+  // Los iconos salen de src/app: favicon.ico, icon.png y apple-icon.png.
+  appleWebApp: { capable: true, title: 'MEDIFIBRA' },
   openGraph: {
     title: 'MEDIFIBRA S.A.S | Recordatorio de pago',
     description: 'Plataforma de administración de clientes y servicios de fibra óptica',

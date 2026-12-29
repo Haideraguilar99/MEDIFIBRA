@@ -1,5 +1,5 @@
 'use client'
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import { Banknote, CheckCircle, ChevronLeft, ChevronRight, DollarSign, Landmark, Receipt } from 'lucide-react'
 import { Aviso, ErrorCarga, Estado, bIcono, bPrimario, cCampo, cTarjeta } from '@/components/cajas/ui'
 import { Buscador, CabeceraTarjeta, Cargando, Indicador, Segmentos, Titulo, Vacio, orden } from '@/components/panel/ui'
@@ -78,7 +78,9 @@ function fechaCorta(s: string): string {
   return String(b.getUTCDate()).padStart(2, '0') + '/' + String(b.getUTCMonth() + 1).padStart(2, '0')
 }
 
-export default function PagosTab() {
+/** Con registrar, llega listo para buscar al cliente que va a pagar. */
+export default function PagosTab({ registrar = false }: { registrar?: boolean }) {
+  const buscador = useRef<HTMLDivElement>(null)
   const currentPeriod = mesRecibido(new Date().toISOString())
   const [selectedPeriod, setSelectedPeriod] = useState(currentPeriod)
   const [search, setSearch] = useState('')
@@ -119,6 +121,11 @@ export default function PagosTab() {
   }, [])
 
   useEffect(() => { loadInit() }, [loadInit])
+  useEffect(() => {
+    if (!registrar || loadingInit) return
+    buscador.current?.querySelector('input')?.focus({ preventScroll: true })
+    buscador.current?.scrollIntoView({ block: 'center' })
+  }, [registrar, loadingInit])
 
   useEffect(() => {
     const q = normalizar(search.trim())
@@ -250,7 +257,7 @@ export default function PagosTab() {
 
       <section className={`${cTarjeta} overflow-hidden`}>
         <CabeceraTarjeta titulo='Registrar un pago' detalle='Busque al cliente y confirme el valor' icono={CheckCircle}/>
-        <div className='p-3'><Buscador texto='Nombre o celular del cliente' valor={search} cambiar={setSearch}/></div>
+        <div ref={buscador} className='p-3'><Buscador texto='Nombre o celular del cliente' valor={search} cambiar={setSearch}/></div>
         {search.trim().length > 0 && (results.length === 0
           ? <p className='border-t border-[var(--c-b)] px-4 py-5 text-center text-[15px] text-[var(--c-m)]'>{searching ? 'Buscando' : 'Ningún cliente coincide'}</p>
           : <ul className='divide-y divide-[var(--c-b)] border-t border-[var(--c-b)]'>{results.map((c, i) => renderC(c, i))}</ul>)}

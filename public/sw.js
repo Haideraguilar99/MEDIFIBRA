@@ -13,7 +13,7 @@ self.addEventListener('push', e => {
     paneles.forEach(c => c.postMessage({ tipo: 'movimiento' }))
     // Con el panel a la vista, el aviso sale dentro del panel y no se repite afuera.
     if (!esSafari && paneles.some(c => c.visibilityState === 'visible' && new URL(c.url).pathname === '/dashboard')) return
-    await self.registration.showNotification(d.title || 'MEDIFIBRA', { body: d.body || '', icon: '/simbolo-medifibra.png' })
+    await self.registration.showNotification(d.title || 'MEDIFIBRA', { body: d.body || '', icon: '/icon-192.png' })
   })())
 })
 
