@@ -46,6 +46,8 @@ export type ClienteDeCaja = {
   status: string
   classification: string
   precinto: string
+  ip_address: string
+  ip_confirmada: string
 }
 
 /** Precintos y numeros de caja: mayusculas, sin espacios sobrantes. */

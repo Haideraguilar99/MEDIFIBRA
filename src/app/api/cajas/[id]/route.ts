@@ -17,7 +17,8 @@ export async function GET(_: Request, { params }: Ctx) {
       buscarCaja(id),
       db.execute({
         sql: `SELECT id, name, COALESCE(address,'') AS address, status,
-                     COALESCE(classification,'') AS classification, COALESCE(precinto,'') AS precinto
+                     COALESCE(classification,'') AS classification, COALESCE(precinto,'') AS precinto,
+                     COALESCE(ip_address,'') AS ip_address, COALESCE(ip_confirmada,'') AS ip_confirmada
               FROM clients WHERE caja_id = ?
               ORDER BY status = 'disabled', COALESCE(precinto,'') = '', precinto, name COLLATE NOCASE`,
         args: [id],

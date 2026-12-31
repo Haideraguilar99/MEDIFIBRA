@@ -2,8 +2,9 @@
 import dynamic from 'next/dynamic'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ChevronRight, ChevronUp, List, Navigation, Pencil, Search, X } from 'lucide-react'
-import { normalizar, type Caja, type ClienteDeCaja } from '@/lib/cajas'
+import { ipConfirmada, normalizar, type Caja, type ClienteDeCaja } from '@/lib/cajas'
 import { Aviso, ErrorCarga, Estado, FormCaja, Ventana, bIcono, bPrimario, mensajeDe, pedir, tema } from '@/components/cajas/ui'
+import { EditarClienteCaja } from '@/components/cajas/EditarClienteCaja'
 import { Cargando } from '@/components/panel/ui'
 
 const Mapa = dynamic(() => import('@/components/cajas/Mapa'), { ssr: false, loading: () => <p role="status" className="grid h-full place-items-center">Cargando mapa</p> })
@@ -20,6 +21,7 @@ export default function MapaTab({ dark }: { dark: boolean }) {
   const [detalle, setDetalle] = useState<{ id: number; clientes: ClienteDeCaja[] } | null>(null)
   const [errorDetalle, setErrorDetalle] = useState('')
   const [editando, setEditando] = useState(false)
+  const [cliente, setCliente] = useState<ClienteDeCaja | null>(null)
   // En celular la lista empieza cerrada para que se vea el mapa.
   const [abierta, setAbierta] = useState(() => typeof window !== 'undefined' && window.matchMedia('(min-width: 1024px)').matches)
   const actual = useRef<number | null>(null)
@@ -119,9 +121,15 @@ export default function MapaTab({ dark }: { dark: boolean }) {
                     <ul className="divide-y divide-[var(--c-b)]">
                       {detalle.clientes.map(c => (
                         <li key={c.id} className="py-3">
-                          <p className={`break-words text-base font-bold leading-tight ${c.precinto ? '' : 'text-[var(--c-av)]'}`}>{c.precinto || 'Sin precinto'}</p>
-                          <p className="mt-1 font-semibold leading-snug">{c.name}</p>
-                          <p className="mb-2 text-[14px] text-[var(--c-m)]">{c.address || 'Sin dirección'}</p>
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="min-w-0">
+                              <p className={`break-words text-base font-bold leading-tight ${c.precinto ? '' : 'text-[var(--c-av)]'}`}>{c.precinto || 'Sin precinto'}</p>
+                              <p className="mt-1 font-semibold leading-snug">{c.name}</p>
+                            </div>
+                            <button type="button" className={`${bIcono} -mr-1 -mt-2`} aria-label={`Editar o quitar a ${c.name}`} title="Editar o quitar" onClick={() => setCliente(c)}><Pencil className="size-[18px]" /></button>
+                          </div>
+                          <p className="text-[14px] text-[var(--c-m)]">{c.address || 'Sin dirección'}</p>
+                          <p className="mb-2 text-[14px] tabular-nums text-[var(--c-m)]">{c.ip_address ? `IP ${c.ip_address}, ${ipConfirmada(c) ? 'confirmada' : 'sin confirmar'}` : 'Sin IP'}</p>
                           {c.status === 'disabled' ? <span className="text-[14px] font-semibold text-[var(--c-er)]">Retirado, aún asignado a esta caja</span> : <Estado cls={c.classification} />}
                         </li>
                       ))}
@@ -158,6 +166,10 @@ export default function MapaTab({ dark }: { dark: boolean }) {
       </div>
       {ubicadas === 0 && <p className="absolute left-1/2 top-1/2 z-10 w-[min(22rem,calc(100%-2rem))] -translate-x-1/2 -translate-y-1/2 rounded-2xl bg-[var(--c-s)] p-5 text-center shadow-[var(--c-sg)] lg:left-[calc(50%+12rem)]"><b className="block">Todavía no hay cajas ubicadas</b>Aparecerán aquí cuando un técnico autorizado las registre en sitio.</p>}
 
+      {cliente && caja && (
+        <EditarClienteCaja key={cliente.id} cliente={cliente} caja={caja.numero} cerrar={() => setCliente(null)}
+          listo={() => { setCliente(null); void cargar(); void cargarDetalle(caja.id) }} />
+      )}
       {editando && caja && (
         <Ventana titulo={`Editar caja ${caja.numero}`} cerrar={() => setEditando(false)}>
           <FormCaja caja={caja} volver={() => setEditando(false)} listo={n => { setCajas(p => p && p.map(x => (x.id === n.id ? n : x))); setEditando(false) }} />
